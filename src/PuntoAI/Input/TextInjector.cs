@@ -1,0 +1,88 @@
+using System.Runtime.InteropServices;
+using static PuntoAI.Native.NativeMethods;
+
+namespace PuntoAI.Input;
+
+/// <summary>Отправка клавиш и текста в активное окно через SendInput.</summary>
+internal static class TextInjector
+{
+    private static readonly UIntPtr Marker = new(0x50554E54u); // "PUNT"
+
+    public static void Backspace(int count)
+    {
+        if (count <= 0) return;
+        var list = new List<INPUT>(count * 2);
+        for (int i = 0; i < count; i++)
+        {
+            list.Add(Vk(VK_BACK, false));
+            list.Add(Vk(VK_BACK, true));
+        }
+        Send(list);
+    }
+
+    public static void Key(int vk) => Send(new List<INPUT> { Vk(vk, false), Vk(vk, true) });
+
+    /// <summary>Модификатор + клавиша, например Ctrl+C.</summary>
+    public static void Chord(int modifierVk, int keyVk) =>
+        Send(new List<INPUT> { Vk(modifierVk, false), Vk(keyVk, false), Vk(keyVk, true), Vk(modifierVk, true) });
+
+    /// <summary>Печатает текст как Unicode-символы (работает при любой текущей раскладке).</summary>
+    public static void TypeText(string text)
+    {
+        var list = new List<INPUT>(text.Length * 2);
+        foreach (var c in text)
+        {
+            if (c == '\r') continue;
+            if (c == '\n')
+            {
+                list.Add(Vk(VK_RETURN, false));
+                list.Add(Vk(VK_RETURN, true));
+                continue;
+            }
+            list.Add(Uni(c, false));
+            list.Add(Uni(c, true));
+        }
+        Send(list);
+    }
+
+    private static bool IsExtended(int vk) => (vk >= 0x21 && vk <= 0x28) || vk == 0x2D || vk == 0x2E;
+
+    private static INPUT Vk(int vk, bool up) => new()
+    {
+        type = INPUT_KEYBOARD,
+        U = new InputUnion
+        {
+            ki = new KEYBDINPUT
+            {
+                wVk = (ushort)vk,
+                dwFlags = (up ? KEYEVENTF_KEYUP : 0u) | (IsExtended(vk) ? KEYEVENTF_EXTENDEDKEY : 0u),
+                dwExtraInfo = Marker,
+            }
+        }
+    };
+
+    private static INPUT Uni(char c, bool up) => new()
+    {
+        type = INPUT_KEYBOARD,
+        U = new InputUnion
+        {
+            ki = new KEYBDINPUT
+            {
+                wScan = c,
+                dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0u),
+                dwExtraInfo = Marker,
+            }
+        }
+    };
+
+    private static void Send(List<INPUT> inputs)
+    {
+        const int chunk = 200;
+        int size = Marshal.SizeOf<INPUT>();
+        for (int i = 0; i < inputs.Count; i += chunk)
+        {
+            var arr = inputs.GetRange(i, Math.Min(chunk, inputs.Count - i)).ToArray();
+            SendInput((uint)arr.Length, arr, size);
+        }
+    }
+}

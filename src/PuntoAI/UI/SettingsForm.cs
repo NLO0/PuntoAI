@@ -1,0 +1,245 @@
+using PuntoAI.Core.Ai;
+using PuntoAI.Core.Input;
+using PuntoAI.Core.Settings;
+using PuntoAI.Services;
+
+namespace PuntoAI.UI;
+
+internal sealed class SettingsForm : Form
+{
+    private readonly AppSettings _original;
+    public AppSettings Result { get; private set; }
+
+    private readonly CheckBox _layout = new() { Text = "Автоматически исправлять раскладку при наборе слова", AutoSize = true };
+    private readonly CheckBox _startup = new() { Text = "Запускать вместе с Windows", AutoSize = true };
+    private readonly HotkeyBox _hkAi = new(), _hkLast = new(), _hkSel = new();
+    private readonly ComboBox _provider = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly TextBox _baseUrl = new(), _model = new(), _fallback = new(), _proxy = new();
+    private readonly TextBox _apiKey = new() { UseSystemPasswordChar = true };
+    private readonly TextBox _extra = new() { Multiline = true, Height = 54, ScrollBars = ScrollBars.Vertical };
+    private readonly TextBox _ignored = new() { Multiline = true, Height = 54, ScrollBars = ScrollBars.Vertical };
+    private readonly TextBox _excluded = new() { Multiline = true, Height = 40, ScrollBars = ScrollBars.Vertical };
+    private readonly ComboBox _mode = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly ComboBox _noSel = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly NumericUpDown _timeout = new() { Minimum = 5, Maximum = 180 };
+    private readonly NumericUpDown _maxChars = new() { Minimum = 200, Maximum = 20000, Increment = 500 };
+    private readonly NumericUpDown _idle = new() { Minimum = 500, Maximum = 10000, Increment = 250 };
+    private readonly CheckBox _auto = new() { Text = "Проверять предложения автоматически после паузы (текст отправляется в сеть сам!)", AutoSize = true };
+    private readonly Label _hint = new() { AutoSize = true, MaximumSize = new Size(560, 0), ForeColor = SystemColors.GrayText };
+    private readonly Button _test = new() { Text = "Проверить подключение", AutoSize = true };
+    private bool _loading;
+
+    public SettingsForm(AppSettings settings)
+    {
+        _original = settings;
+        Result = settings;
+
+        Text = "PuntoAI — настройки";
+        Font = new Font("Segoe UI", 9.5f);
+        StartPosition = FormStartPosition.CenterScreen;
+        ClientSize = new Size(820, 720);
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+
+        _provider.Items.AddRange(ProviderPresets.All.Select(p => (object)p.Name).ToArray());
+        _mode.Items.AddRange(new object[] { "Орфография и пунктуация (минимум правок)", "+ явные грамматические ошибки" });
+        _noSel.Items.AddRange(new object[] { "Ничего не делать", "Брать строку до курсора (Shift+Home)" });
+
+        var table = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(12) };
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 210));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 570));
+
+        void Section(string title)
+        {
+            table.Controls.Add(new Label { Text = title, Font = new Font(Font, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 12, 0, 4) }, 0, table.RowCount);
+            table.SetColumnSpan(table.GetControlFromPosition(0, table.RowCount)!, 2);
+            table.RowCount++;
+        }
+        void Row(string label, Control c)
+        {
+            c.Margin = new Padding(0, 3, 0, 3);
+            if (c is TextBox or ComboBox) c.Width = 560;
+            table.Controls.Add(new Label { Text = label, AutoSize = true, Margin = new Padding(0, 8, 8, 0) }, 0, table.RowCount);
+            table.Controls.Add(c, 1, table.RowCount);
+            table.RowCount++;
+        }
+        void Wide(Control c)
+        {
+            table.Controls.Add(c, 0, table.RowCount);
+            table.SetColumnSpan(c, 2);
+            table.RowCount++;
+        }
+
+        Section("Раскладка");
+        Wide(_layout);
+        Row("Конвертировать последнее слово", _hkLast);
+        Row("Конвертировать выделенный текст", _hkSel);
+        Row("Не слушать приложения (по одному в строке)", _excluded);
+        Row("Слова-исключения (не менять раскладку)", _ignored);
+
+        Section("AI-коррекция");
+        Row("Горячая клавиша", _hkAi);
+        Row("Сервис", _provider);
+        Wide(_hint);
+        Row("Адрес API", _baseUrl);
+        Row("API-ключ", _apiKey);
+        Row("Модель", _model);
+        Row("Запасные модели (через запятую)", _fallback);
+        Row("Режим исправлений", _mode);
+        Row("Если ничего не выделено", _noSel);
+        Row("Макс. длина текста, символов", _maxChars);
+        Row("Таймаут запроса, сек", _timeout);
+        Row("Прокси (http:// или socks5://)", _proxy);
+        Row("Доп. инструкции модели", _extra);
+        Wide(_auto);
+        Row("Пауза перед автопроверкой, мс", _idle);
+        Wide(_test);
+
+        Section("Система");
+        Wide(_startup);
+
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        scroll.Controls.Add(table);
+
+        var ok = new Button { Text = "Сохранить", DialogResult = DialogResult.None, Width = 110, Height = 32 };
+        var cancel = new Button { Text = "Отмена", DialogResult = DialogResult.Cancel, Width = 110, Height = 32 };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
+        buttons.Controls.Add(cancel);
+        buttons.Controls.Add(ok);
+
+        Controls.Add(scroll);
+        Controls.Add(buttons);
+        AcceptButton = ok;
+        CancelButton = cancel;
+
+        LoadSettings(settings);
+
+        _provider.SelectedIndexChanged += (_, _) => OnProviderChanged();
+        _test.Click += OnTestClick;
+        ok.Click += (_, _) => OnSave();
+    }
+
+    private void LoadSettings(AppSettings s)
+    {
+        _loading = true;
+        _layout.Checked = s.EnableLayoutSwitcher;
+        _startup.Checked = s.StartWithWindows;
+        _hkAi.Text = s.HotkeyAiCorrection;
+        _hkLast.Text = s.HotkeyConvertLastWord;
+        _hkSel.Text = s.HotkeyConvertSelection;
+        _provider.SelectedItem = ProviderPresets.Find(s.Provider)?.Name ?? ProviderPresets.CustomName;
+        _baseUrl.Text = s.BaseUrl;
+        _model.Text = s.Model;
+        _apiKey.Text = SettingsStore.GetApiKey(s);
+        _fallback.Text = string.Join(", ", s.FallbackModels);
+        _proxy.Text = s.ProxyUrl;
+        _extra.Text = s.ExtraInstructions;
+        _ignored.Text = string.Join(Environment.NewLine, s.IgnoredWords);
+        _excluded.Text = string.Join(Environment.NewLine, s.ExcludedProcesses);
+        _mode.SelectedIndex = s.Mode == CorrectionMode.Conservative ? 0 : 1;
+        _noSel.SelectedIndex = s.NoSelection == NoSelectionMode.Off ? 0 : 1;
+        _timeout.Value = Math.Clamp(s.TimeoutSeconds, 5, 180);
+        _maxChars.Value = Math.Clamp(s.MaxChars, 200, 20000);
+        _idle.Value = Math.Clamp(s.AutoCheckIdleMs, 500, 10000);
+        _auto.Checked = s.AutoCheckSentences;
+        _hint.Text = ProviderPresets.Find(s.Provider)?.Hint ?? "";
+        _loading = false;
+    }
+
+    private void OnProviderChanged()
+    {
+        if (_loading) return;
+        var preset = ProviderPresets.Find(_provider.SelectedItem as string);
+        if (preset == null) return;
+        _hint.Text = preset.Hint;
+        if (preset.Name != ProviderPresets.CustomName)
+        {
+            _baseUrl.Text = preset.BaseUrl;
+            _model.Text = preset.Model;
+        }
+    }
+
+    private static string[] Lines(string text) =>
+        text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private AppSettings Collect()
+    {
+        var s = _original.Clone();
+        s.EnableLayoutSwitcher = _layout.Checked;
+        s.StartWithWindows = _startup.Checked;
+        s.HotkeyAiCorrection = _hkAi.Text.Trim();
+        s.HotkeyConvertLastWord = _hkLast.Text.Trim();
+        s.HotkeyConvertSelection = _hkSel.Text.Trim();
+        s.Provider = _provider.SelectedItem as string ?? ProviderPresets.CustomName;
+        s.BaseUrl = _baseUrl.Text.Trim();
+        s.Model = _model.Text.Trim();
+        SettingsStore.SetApiKey(s, _apiKey.Text);
+        s.FallbackModels = _fallback.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        s.ProxyUrl = _proxy.Text.Trim();
+        s.ExtraInstructions = _extra.Text.Trim();
+        s.IgnoredWords = Lines(_ignored.Text);
+        s.ExcludedProcesses = Lines(_excluded.Text);
+        s.Mode = _mode.SelectedIndex == 0 ? CorrectionMode.Conservative : CorrectionMode.WithGrammar;
+        s.NoSelection = _noSel.SelectedIndex == 0 ? NoSelectionMode.Off : NoSelectionMode.SelectLine;
+        s.TimeoutSeconds = (int)_timeout.Value;
+        s.MaxChars = (int)_maxChars.Value;
+        s.AutoCheckIdleMs = (int)_idle.Value;
+        s.AutoCheckSentences = _auto.Checked;
+        return s;
+    }
+
+    private void OnSave()
+    {
+        var s = Collect();
+        var hotkeys = new (string Name, string Value)[]
+        {
+            ("AI-коррекция", s.HotkeyAiCorrection),
+            ("конвертация слова", s.HotkeyConvertLastWord),
+            ("конвертация выделения", s.HotkeyConvertSelection),
+        };
+        foreach (var (name, value) in hotkeys)
+        {
+            if (!HotkeyGesture.TryParse(value, out _))
+            {
+                MessageBox.Show(this, $"Горячая клавиша «{name}» задана неверно или пуста.", "PuntoAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+        }
+        if (hotkeys.Select(h => h.Value.ToLowerInvariant()).Distinct().Count() != hotkeys.Length)
+        {
+            MessageBox.Show(this, "Горячие клавиши не должны совпадать.", "PuntoAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        if (s.AutoCheckSentences && !_original.AutoCheckSentences)
+        {
+            var answer = MessageBox.Show(this,
+                "Автопроверка будет отправлять набираемые предложения стороннему сервису без нажатия горячей клавиши.\n" +
+                "Не включайте её, если вы вводите пароли или конфиденциальные данные (для этого есть список «не слушать приложения»).\n\nВключить?",
+                "PuntoAI", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (answer != DialogResult.Yes) return;
+        }
+        Result = s;
+        DialogResult = DialogResult.OK;
+    }
+
+    private async void OnTestClick(object? sender, EventArgs e)
+    {
+        _test.Enabled = false;
+        try
+        {
+            var tmp = Collect();
+            using var client = new LlmClient(SettingsStore.ToLlmOptions(tmp));
+            var r = await client.CorrectAsync("Превет, как дила?");
+            MessageBox.Show(this, $"Подключение работает.\nМодель: {r.Model}\nОтвет на тест: {r.Text}", "PuntoAI", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "PuntoAI — ошибка подключения", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _test.Enabled = true;
+        }
+    }
+}

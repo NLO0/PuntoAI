@@ -1,0 +1,76 @@
+using PuntoAI.Core.Layout;
+using Xunit;
+
+namespace PuntoAI.Core.Tests;
+
+public class LayoutMapTests
+{
+    [Fact] public void EnToRu_Word() => Assert.Equal("привет", LayoutMap.EnToRu("ghbdtn"));
+    [Fact] public void RuToEn_Word() => Assert.Equal("hello", LayoutMap.RuToEn("руддщ"));
+    [Fact] public void Case_IsPreserved() => Assert.Equal("Тест", LayoutMap.EnToRu("Ntcn"));
+
+    [Fact]
+    public void RoundTrip_Letters()
+    {
+        const string s = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
+        Assert.Equal(s, LayoutMap.RuToEn(LayoutMap.EnToRu(s)));
+    }
+
+    [Fact] public void Direction_Detected()
+    {
+        Assert.Equal(ConversionDirection.ToEnglish, LayoutMap.DetectDirection("руддщ"));
+        Assert.Equal(ConversionDirection.ToRussian, LayoutMap.DetectDirection("ghbdtn"));
+    }
+
+    [Fact] public void KeyChars_Letters()
+    {
+        Assert.True(KeyChars.TryGetLatin(0x47, false, false, out var c1)); Assert.Equal('g', c1);
+        Assert.True(KeyChars.TryGetLatin(0x47, true, false, out var c2)); Assert.Equal('G', c2);
+        Assert.True(KeyChars.TryGetLatin(0x47, true, true, out var c3)); Assert.Equal('g', c3);
+        Assert.True(KeyChars.TryGetLatin(0xBC, false, false, out var c4)); Assert.Equal(',', c4);
+        Assert.False(KeyChars.TryGetLatin(0x31, false, false, out _));
+    }
+}
+
+public class WordDetectorTests
+{
+    private readonly WordDetector _d = new(new[] { "http" });
+
+    [Fact]
+    public void RussianTypedInEnglishLayout_Switches()
+    {
+        var r = _d.Analyze("ghbdtn", LayoutKind.English);
+        Assert.True(r.ShouldSwitch);
+        Assert.Equal("привет", r.Replacement);
+        Assert.Equal(LayoutKind.Russian, r.Target);
+    }
+
+    [Fact]
+    public void EnglishTypedInRussianLayout_Switches()
+    {
+        var r = _d.Analyze("hello", LayoutKind.Russian);
+        Assert.True(r.ShouldSwitch);
+        Assert.Equal("hello", r.Replacement);
+        Assert.Equal(LayoutKind.English, r.Target);
+    }
+
+    [Theory]
+    [InlineData("hello")] [InlineData("world")] [InlineData("function")] [InlineData("keyboard")] [InlineData("window")]
+    public void NormalEnglish_NotTouched(string w) => Assert.False(_d.Analyze(w, LayoutKind.English).ShouldSwitch);
+
+    [Theory]
+    [InlineData("ghbdtn")] [InlineData("vbh")] [InlineData("ghjuhfvvf")]
+    public void NormalRussian_NotTouched(string latinKeys) => Assert.False(_d.Analyze(latinKeys, LayoutKind.Russian).ShouldSwitch);
+
+    [Fact] public void ShortWords_Ignored() => Assert.False(_d.Analyze("ab", LayoutKind.English).ShouldSwitch);
+    [Fact] public void IgnoredList_Respected() => Assert.False(new WordDetector(new[] { "ghbdtn" }).Analyze("ghbdtn", LayoutKind.English).ShouldSwitch);
+    [Fact] public void OtherLayout_Ignored() => Assert.False(_d.Analyze("ghbdtn", LayoutKind.Other).ShouldSwitch);
+
+    [Fact]
+    public void TrailingComma_IsKeptAsPunctuation()
+    {
+        var r = _d.Analyze("ghbdtn,", LayoutKind.English);
+        Assert.True(r.ShouldSwitch);
+        Assert.Equal("привет,", r.Replacement);
+    }
+}

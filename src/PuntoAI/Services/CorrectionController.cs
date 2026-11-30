@@ -1,0 +1,147 @@
+using PuntoAI.Core.Ai;
+using PuntoAI.Core.Diff;
+using PuntoAI.Core.Settings;
+using PuntoAI.Input;
+using PuntoAI.UI;
+using static PuntoAI.Native.NativeMethods;
+
+namespace PuntoAI.Services;
+
+/// <summary>Сценарий AI-коррекции: взять текст → получить исправление → показать diff → вставить после подтверждения.</summary>
+internal sealed class CorrectionController
+{
+    private readonly Func<AppSettings> _settings;
+    private readonly Action<string, bool> _notify;   // (текст, это ошибка?)
+    private readonly Action _openSettings;
+    private bool _busy;
+    private (string Original, CorrectionResult Result)? _cache;
+
+    public CorrectionController(Func<AppSettings> settings, Action<string, bool> notify, Action openSettings)
+    {
+        _settings = settings;
+        _notify = notify;
+        _openSettings = openSettings;
+    }
+
+    private static bool IsConfigured(AppSettings s)
+    {
+        if (string.IsNullOrWhiteSpace(s.BaseUrl) || string.IsNullOrWhiteSpace(s.Model)) return false;
+        var preset = ProviderPresets.Find(s.Provider);
+        bool needsKey = preset?.NeedsKey ?? false;
+        return !needsKey || !string.IsNullOrEmpty(s.ApiKeyProtected);
+    }
+
+    /// <summary>Горячая клавиша AI-коррекции.</summary>
+    public async Task RunAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        bool selectedByUs = false;
+        IntPtr target = IntPtr.Zero;
+        try
+        {
+            var s = _settings();
+            if (!IsConfigured(s))
+            {
+                _notify("Сначала укажите API-ключ и модель в настройках.", true);
+                _openSettings();
+                return;
+            }
+
+            target = GetForegroundWindow();
+            await Native.KeyState.WaitModifiersReleasedAsync();
+
+            var cap = await ClipboardService.CaptureSelectionAsync(s.NoSelection == NoSelectionMode.SelectLine);
+            selectedByUs = cap.SelectedLine;
+            if (string.IsNullOrWhiteSpace(cap.Text))
+            {
+                _notify("Нет выделенного текста (или курсор в начале строки).", false);
+                return;
+            }
+
+            string original = cap.Text;
+            if (original.Length > s.MaxChars)
+            {
+                _notify($"Текст слишком длинный: {original.Length} > {s.MaxChars} символов. Выделите фрагмент поменьше.", true);
+                return;
+            }
+
+            CorrectionResult? result = null;
+            if (_cache is { } c && Same(c.Original, original)) result = c.Result;   // уже проверено в фоне
+            if (result == null)
+            {
+                _notify("Проверяю текст…", false);
+                result = await CallAsync(s, original, silent: false);
+                if (result == null) return;
+            }
+
+            var parts = DiffEngine.Compute(original, result.Text);
+            if (DiffEngine.CountChanges(parts) == 0)
+            {
+                if (s.ShowNoChangesToast) _notify("Ошибок не найдено.", false);
+                return;
+            }
+
+            using var dlg = new ConfirmForm(original, parts, $"Модель: {result.Model}", DiffEngine.ChangeRatio(parts));
+            var answer = dlg.ShowDialog();
+            if (answer != DialogResult.OK || dlg.ResultText == null) return;
+
+            SetForegroundWindow(target);
+            await Task.Delay(150);
+            await ClipboardService.PasteAsync(dlg.ResultText);
+            selectedByUs = false;
+            _cache = null;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("ai-correction", ex);
+            _notify("Ошибка: " + ex.Message, true);
+        }
+        finally
+        {
+            if (selectedByUs)
+            {
+                // Отмена: убираем выделение, которое поставили мы (стрелка вправо — курсор остаётся на месте).
+                try { SetForegroundWindow(target); await Task.Delay(80); TextInjector.Key(VK_RIGHT); } catch { /* ignore */ }
+            }
+            _busy = false;
+        }
+    }
+
+    /// <summary>Фоновая проверка завершённого предложения (режим «в реальном времени»). Только готовит результат и уведомляет.</summary>
+    public async Task AutoCheckAsync(string text)
+    {
+        var s = _settings();
+        if (_busy || !s.AutoCheckSentences || !IsConfigured(s) || text.Length > s.MaxChars) return;
+        try
+        {
+            var result = await CallAsync(s, text, silent: true);
+            if (result == null) return;
+            int changes = DiffEngine.CountChanges(DiffEngine.Compute(text, result.Text));
+            if (changes == 0) return;
+            _cache = (text, result);
+            _notify($"Найдено исправлений: {changes}. Нажмите {s.HotkeyAiCorrection}, чтобы посмотреть.", false);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("auto-check", ex);
+        }
+    }
+
+    private async Task<CorrectionResult?> CallAsync(AppSettings s, string text, bool silent)
+    {
+        try
+        {
+            using var client = new LlmClient(SettingsStore.ToLlmOptions(s));
+            return await client.CorrectAsync(text);
+        }
+        catch (LlmException ex)
+        {
+            Log.Info("llm: " + ex.Message);
+            if (!silent) _notify(ex.Message, true);
+            return null;
+        }
+    }
+
+    private static bool Same(string a, string b) => a.TrimEnd() == b.TrimEnd();
+}
