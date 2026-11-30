@@ -144,8 +144,16 @@ public sealed class LlmClient : IDisposable
     private static LlmException MapError(HttpStatusCode code, string json)
     {
         string detail = "";
-        try { detail = JsonNode.Parse(json)?["error"]?["message"]?.ToString() ?? ""; } catch { /* не JSON */ }
-        if (detail.Length > 200) detail = detail[..200] + "…";
+        try
+        {
+            var root = JsonNode.Parse(json);
+            // Gemini иногда отвечает массивом [{"error": {...}}], другие сервисы — объектом {"error": {...}}
+            var err = (root is JsonArray arr && arr.Count > 0 ? arr[0] : root)?["error"];
+            detail = err?["message"]?.ToString() ?? "";
+        }
+        catch { /* не JSON */ }
+        if (detail.Length == 0) detail = json.Trim();
+        if (detail.Length > 300) detail = detail[..300] + "…";
         string suffix = detail.Length > 0 ? $" ({detail})" : "";
 
         return (int)code switch
