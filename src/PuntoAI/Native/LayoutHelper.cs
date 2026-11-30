@@ -1,3 +1,4 @@
+using System.Globalization;
 using PuntoAI.Core.Layout;
 using static PuntoAI.Native.NativeMethods;
 
@@ -14,6 +15,15 @@ internal static class LayoutHelper
         if (hwnd == IntPtr.Zero) return IntPtr.Zero;
         uint tid = GetWindowThreadProcessId(hwnd, out _);
         return GetKeyboardLayout(tid);
+    }
+
+    /// <summary>Двухбуквенный код языка текущей раскладки (для значка в трее, если раскладка не EN/RU).</summary>
+    public static string GetLangCode()
+    {
+        var hkl = GetCurrentHkl();
+        if (hkl == IntPtr.Zero) return "??";
+        try { return new CultureInfo((int)((long)hkl & 0xFFFF)).TwoLetterISOLanguageName.ToUpperInvariant(); }
+        catch { return "??"; }
     }
 
     public static LayoutKind GetCurrent()

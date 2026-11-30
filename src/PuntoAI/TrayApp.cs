@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using System.Drawing.Drawing2D;
-using System.Drawing.Text;
+using PuntoAI.Core.Layout;
 using PuntoAI.Core.Settings;
 using PuntoAI.Input;
+using PuntoAI.Native;
 using PuntoAI.Services;
 using PuntoAI.UI;
 
@@ -13,14 +13,21 @@ internal sealed class TrayApp : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly InputProcessor _input = new();
     private readonly CorrectionController _controller;
+    private readonly SearchService _search;
     private readonly ToolStripMenuItem _autoItem;
+    private readonly System.Windows.Forms.Timer _iconTimer = new() { Interval = 300 };
     private AppSettings _settings;
     private bool _settingsOpen;
+
+    private LayoutKind? _lastLayout;
+    private string? _lastCode;
+    private bool _lastOn;
 
     public TrayApp()
     {
         _settings = SettingsStore.Load(out bool existed);
         _controller = new CorrectionController(() => _settings, Notify, OpenSettings);
+        _search = new SearchService(() => _settings, Notify);
 
         _autoItem = new ToolStripMenuItem("Автопереключение раскладки") { CheckOnClick = true, Checked = _settings.EnableLayoutSwitcher };
         _autoItem.CheckedChanged += (_, _) =>
@@ -28,6 +35,7 @@ internal sealed class TrayApp : ApplicationContext
             _settings.EnableLayoutSwitcher = _autoItem.Checked;
             SettingsStore.Save(_settings);
             _input.ApplySettings(_settings);
+            RefreshIcon(force: true);
         };
 
         var menu = new ContextMenuStrip();
@@ -38,11 +46,13 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выход", null, (_, _) => ExitThread());
 
-        _tray = new NotifyIcon { Icon = MakeIcon(), Text = "PuntoAI", ContextMenuStrip = menu, Visible = true };
+        _tray = new NotifyIcon { Icon = TrayIcons.Get(LayoutKind.English, null, true), Text = "PuntoAI", ContextMenuStrip = menu, Visible = true };
         _tray.DoubleClick += (_, _) => OpenSettings();
 
         _input.AiCorrectionRequested += () => _ = _controller.RunAsync();
         _input.AutoCheckRequested += text => _ = _controller.AutoCheckAsync(text);
+        _input.ToggleAutoRequested += () => _autoItem.Checked = !_autoItem.Checked;
+        _input.SearchRequested += engine => _ = _search.RunAsync(engine);
         _input.ApplySettings(_settings);
 
         try
@@ -55,11 +65,34 @@ internal sealed class TrayApp : ApplicationContext
             Notify("Не удалось установить перехват клавиатуры.", true);
         }
 
+        _iconTimer.Tick += (_, _) => RefreshIcon();
+        _iconTimer.Start();
+        RefreshIcon(force: true);
+
         if (!existed)
         {
             Notify($"PuntoAI запущен. AI-коррекция: {_settings.HotkeyAiCorrection}. Укажите API-ключ в настройках.", false);
             OpenSettings();
         }
+    }
+
+    /// <summary>Значок = флаг текущей раскладки активного окна; серый и перечёркнутый, если автопереключение выключено.</summary>
+    private void RefreshIcon(bool force = false)
+    {
+        if (!force && ForegroundInfo.IsOwnWindow()) return;
+
+        var layout = LayoutHelper.GetCurrent();
+        string? code = layout == LayoutKind.Other ? LayoutHelper.GetLangCode() : null;
+        bool on = _settings.EnableLayoutSwitcher;
+        if (!force && layout == _lastLayout && code == _lastCode && on == _lastOn) return;
+
+        _lastLayout = layout;
+        _lastCode = code;
+        _lastOn = on;
+        _tray.Icon = TrayIcons.Get(layout, code, on);
+
+        string name = layout switch { LayoutKind.Russian => "RU", LayoutKind.English => "EN", _ => code ?? "?" };
+        _tray.Text = $"PuntoAI: {name}, автопереключение {(on ? "вкл" : "выкл")}";
     }
 
     private void Notify(string text, bool isError) =>
@@ -78,6 +111,7 @@ internal sealed class TrayApp : ApplicationContext
             SettingsStore.Save(_settings);
             _input.ApplySettings(_settings);
             _autoItem.Checked = _settings.EnableLayoutSwitcher;
+            RefreshIcon(force: true);
             try { Autostart.Set(_settings.StartWithWindows); } catch (Exception ex) { Log.Error("autostart", ex); }
         }
         finally
@@ -86,27 +120,12 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
-    private static Icon MakeIcon()
-    {
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            g.Clear(Color.Transparent);
-            using var bg = new SolidBrush(Color.FromArgb(0x2D, 0x7D, 0xD2));
-            g.FillEllipse(bg, 1, 1, 30, 30);
-            using var font = new Font("Segoe UI", 20f, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString("P", font, Brushes.White, new RectangleF(0, 1, 32, 32), fmt);
-        }
-        return Icon.FromHandle(bmp.GetHicon());
-    }
-
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            _iconTimer.Stop();
+            _iconTimer.Dispose();
             _input.Dispose();
             _tray.Visible = false;
             _tray.Dispose();

@@ -1,6 +1,9 @@
 namespace PuntoAI.Core.Settings;
 
-public sealed record ProviderPreset(string Name, string BaseUrl, string Model, bool NeedsKey, string Hint);
+public sealed record ProviderPreset(string Name, string BaseUrl, string Model, bool NeedsKey, string Hint, string[]? Fallbacks = null)
+{
+    public string[] FallbackList => Fallbacks ?? [];
+}
 
 /// <summary>
 /// Готовые профили. Названия моделей и условия бесплатных тарифов меняются —
@@ -12,10 +15,11 @@ public static class ProviderPresets
 
     public static readonly ProviderPreset[] All =
     {
-        new("OpenRouter", "https://openrouter.ai/api/v1", "openrouter/free", true,
-            "Бесплатный ключ: openrouter.ai/keys. Модель openrouter/free сама выбирает бесплатную модель, " +
-            "поэтому качество плавает; для стабильности укажите конкретную модель с суффиксом :free. " +
-            "На бесплатных моделях промпты могут логироваться провайдером."),
+        new("OpenRouter", "https://openrouter.ai/api/v1", "google/gemma-4-26b-a4b-it:free", true,
+            "Бесплатный ключ: openrouter.ai/keys. Бесплатные модели бывают перегружены, поэтому по умолчанию запрашиваются сразу несколько " +
+            "и берётся самый быстрый ответ. Модели «с рассуждением» (Nemotron и т.п.) для правки текста медленные — не берите их. " +
+            "Актуальный список: openrouter.ai/collections/free-models. На бесплатных моделях промпты могут логироваться провайдером.",
+            new[] { "google/gemma-4-31b-it:free", "baidu/ernie-5.5-flash-preview:free" }),
         new("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", true,
             "Бесплатный тариф с лимитами. Ключ: console.groq.com/keys. Доступность зависит от региона."),
         new("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", true,

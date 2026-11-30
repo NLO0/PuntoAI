@@ -31,16 +31,20 @@ internal sealed class InputProcessor : IDisposable
     private long _keys;
     private AppSettings _s = new();
     private WordDetector _detector = new();
-    private HotkeyGesture _hkAi, _hkLast, _hkSel;
+    private HotkeyGesture _hkAi, _hkLast, _hkSel, _hkToggle, _hkYandex, _hkGoogle;
+    private bool _rctrlArmed;
 
     public event Action? AiCorrectionRequested;
     public event Action<string>? AutoCheckRequested;
+    public event Action? ToggleAutoRequested;
+    public event Action<SearchEngine>? SearchRequested;
 
     public InputProcessor()
     {
         _ = _ui.Handle; // принудительно создаём дескриптор, чтобы работал BeginInvoke
         _hook.KeyDown = OnKeyDown;
-        _hook.MouseClick = ResetAll;
+        _hook.MouseClick = () => { _rctrlArmed = false; ResetAll(); };
+        _hook.KeyUp = OnKeyUp;
     }
 
     public void Start() => _hook.Install();
@@ -52,6 +56,9 @@ internal sealed class InputProcessor : IDisposable
         HotkeyGesture.TryParse(s.HotkeyAiCorrection, out _hkAi);
         HotkeyGesture.TryParse(s.HotkeyConvertLastWord, out _hkLast);
         HotkeyGesture.TryParse(s.HotkeyConvertSelection, out _hkSel);
+        HotkeyGesture.TryParse(s.HotkeyToggleAuto, out _hkToggle);
+        HotkeyGesture.TryParse(s.HotkeySearchYandex, out _hkYandex);
+        HotkeyGesture.TryParse(s.HotkeySearchGoogle, out _hkGoogle);
         if (!s.AutoCheckSentences)
         {
             _idle?.Stop();
@@ -60,6 +67,26 @@ internal sealed class InputProcessor : IDisposable
     }
 
     private void Post(Action a) => _ui.BeginInvoke(a);
+
+    private bool TryHotkey(HotkeyGesture g, KeyEvent k, Action action)
+    {
+        if (!g.Matches(k.Vk, k.Ctrl, k.Alt, k.Shift, k.Win)) return false;
+        bool alt = g.Alt;
+        // Alt, отпущенный без другой клавиши, активирует меню приложения — гасим это «пустой» клавишей.
+        Post(() => { if (alt) TextInjector.Key(VK_MASK); action(); });
+        return true;
+    }
+
+    private void OnKeyUp(KeyEvent k)
+    {
+        // Одиночное нажатие правого Ctrl (без других клавиш и кликов между нажатием и отпусканием).
+        if (k.Vk != 0xA3 || !_rctrlArmed) return;
+        _rctrlArmed = false;
+        if (_s.SwitchLayoutByRightCtrl) Post(ToggleLayout);
+    }
+
+    private static void ToggleLayout() =>
+        LayoutHelper.Switch(LayoutHelper.GetCurrent() == LayoutKind.Russian ? LayoutKind.English : LayoutKind.Russian);
 
     private static bool IsModifier(int vk) =>
         vk is 0x10 or 0x11 or 0x12 or (>= 0xA0 and <= 0xA5) or 0x5B or 0x5C or 0x14 or 0x90;
@@ -71,28 +98,23 @@ internal sealed class InputProcessor : IDisposable
 
     private bool OnKeyDown(KeyEvent k)
     {
+        if (k.Vk == 0xA3) // правый Ctrl: запоминаем, что он нажат «в одиночку»
+        {
+            if (!ForegroundInfo.IsOwnWindow()) _rctrlArmed = true;
+            return false;
+        }
+        _rctrlArmed = false;
+
         if (IsModifier(k.Vk)) return false;
         if (ForegroundInfo.IsOwnWindow()) return false; // свои окна (настройки, диалог) не трогаем
         _keys++;
 
-        if (_hkAi.Matches(k.Vk, k.Ctrl, k.Alt, k.Shift, k.Win))
-        {
-            bool alt = _hkAi.Alt;
-            Post(() => { if (alt) TextInjector.Key(VK_MASK); AiCorrectionRequested?.Invoke(); });
-            return true;
-        }
-        if (_hkSel.Matches(k.Vk, k.Ctrl, k.Alt, k.Shift, k.Win))
-        {
-            bool alt = _hkSel.Alt;
-            Post(() => { if (alt) TextInjector.Key(VK_MASK); ConvertSelectionAsync(); });
-            return true;
-        }
-        if (_hkLast.Matches(k.Vk, k.Ctrl, k.Alt, k.Shift, k.Win))
-        {
-            bool alt = _hkLast.Alt;
-            Post(() => { if (alt) TextInjector.Key(VK_MASK); ConvertLastWordAsync(); });
-            return true;
-        }
+        if (TryHotkey(_hkAi, k, () => AiCorrectionRequested?.Invoke())) return true;
+        if (TryHotkey(_hkSel, k, ConvertSelectionAsync)) return true;
+        if (TryHotkey(_hkLast, k, ConvertLastWordAsync)) return true;
+        if (TryHotkey(_hkToggle, k, () => ToggleAutoRequested?.Invoke())) return true;
+        if (TryHotkey(_hkYandex, k, () => SearchRequested?.Invoke(SearchEngine.Yandex))) return true;
+        if (TryHotkey(_hkGoogle, k, () => SearchRequested?.Invoke(SearchEngine.Google))) return true;
 
         // Любые Ctrl/Alt/Win-сочетания меняют текст непредсказуемо — сбрасываем буферы.
         if (k.Ctrl || k.Alt || k.Win) { ResetAll(); return false; }

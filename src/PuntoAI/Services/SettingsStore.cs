@@ -77,5 +77,7 @@ internal static class SettingsStore
         ProxyUrl = s.ProxyUrl,
         Mode = s.Mode,
         ExtraInstructions = s.ExtraInstructions,
+        RaceModels = s.RaceModels,
+        DisableReasoning = s.DisableReasoning,
     };
 }

@@ -12,7 +12,9 @@ internal sealed class SettingsForm : Form
 
     private readonly CheckBox _layout = new() { Text = "Автоматически исправлять раскладку при наборе слова", AutoSize = true };
     private readonly CheckBox _startup = new() { Text = "Запускать вместе с Windows", AutoSize = true };
-    private readonly HotkeyBox _hkAi = new(), _hkLast = new(), _hkSel = new();
+    private readonly HotkeyBox _hkAi = new(), _hkLast = new(), _hkSel = new(), _hkToggle = new(), _hkYandex = new(), _hkGoogle = new();
+    private readonly CheckBox _rctrl = new() { Text = "Переключать раскладку по правому Ctrl", AutoSize = true };
+    private readonly CheckBox _race = new() { Text = "Спрашивать несколько моделей одновременно (быстрее ответ)", AutoSize = true };
     private readonly ComboBox _provider = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox _baseUrl = new(), _model = new(), _fallback = new(), _proxy = new();
     private readonly TextBox _apiKey = new() { UseSystemPasswordChar = true };
@@ -73,8 +75,12 @@ internal sealed class SettingsForm : Form
 
         Section("Раскладка");
         Wide(_layout);
+        Wide(_rctrl);
+        Row("Вкл/выкл автопереключение", _hkToggle);
         Row("Конвертировать последнее слово", _hkLast);
         Row("Конвертировать выделенный текст", _hkSel);
+        Row("Искать выделенное в Яндексе", _hkYandex);
+        Row("Искать выделенное в Google", _hkGoogle);
         Row("Не слушать приложения (по одному в строке)", _excluded);
         Row("Слова-исключения (не менять раскладку)", _ignored);
 
@@ -86,6 +92,7 @@ internal sealed class SettingsForm : Form
         Row("API-ключ", _apiKey);
         Row("Модель", _model);
         Row("Запасные модели (через запятую)", _fallback);
+        Wide(_race);
         Row("Режим исправлений", _mode);
         Row("Если ничего не выделено", _noSel);
         Row("Макс. длина текста, символов", _maxChars);
@@ -128,6 +135,11 @@ internal sealed class SettingsForm : Form
         _hkAi.Text = s.HotkeyAiCorrection;
         _hkLast.Text = s.HotkeyConvertLastWord;
         _hkSel.Text = s.HotkeyConvertSelection;
+        _hkToggle.Text = s.HotkeyToggleAuto;
+        _hkYandex.Text = s.HotkeySearchYandex;
+        _hkGoogle.Text = s.HotkeySearchGoogle;
+        _rctrl.Checked = s.SwitchLayoutByRightCtrl;
+        _race.Checked = s.RaceModels;
         _provider.SelectedItem = ProviderPresets.Find(s.Provider)?.Name ?? ProviderPresets.CustomName;
         _baseUrl.Text = s.BaseUrl;
         _model.Text = s.Model;
@@ -157,6 +169,7 @@ internal sealed class SettingsForm : Form
         {
             _baseUrl.Text = preset.BaseUrl;
             _model.Text = preset.Model;
+            _fallback.Text = string.Join(", ", preset.FallbackList);
         }
     }
 
@@ -171,6 +184,11 @@ internal sealed class SettingsForm : Form
         s.HotkeyAiCorrection = _hkAi.Text.Trim();
         s.HotkeyConvertLastWord = _hkLast.Text.Trim();
         s.HotkeyConvertSelection = _hkSel.Text.Trim();
+        s.HotkeyToggleAuto = _hkToggle.Text.Trim();
+        s.HotkeySearchYandex = _hkYandex.Text.Trim();
+        s.HotkeySearchGoogle = _hkGoogle.Text.Trim();
+        s.SwitchLayoutByRightCtrl = _rctrl.Checked;
+        s.RaceModels = _race.Checked;
         s.Provider = _provider.SelectedItem as string ?? ProviderPresets.CustomName;
         s.BaseUrl = _baseUrl.Text.Trim();
         s.Model = _model.Text.Trim();
@@ -192,21 +210,26 @@ internal sealed class SettingsForm : Form
     private void OnSave()
     {
         var s = Collect();
-        var hotkeys = new (string Name, string Value)[]
+        var hotkeys = new (string Name, string Value, bool Required)[]
         {
-            ("AI-коррекция", s.HotkeyAiCorrection),
-            ("конвертация слова", s.HotkeyConvertLastWord),
-            ("конвертация выделения", s.HotkeyConvertSelection),
+            ("AI-коррекция", s.HotkeyAiCorrection, true),
+            ("конвертация слова", s.HotkeyConvertLastWord, true),
+            ("конвертация выделения", s.HotkeyConvertSelection, true),
+            ("вкл/выкл автопереключения", s.HotkeyToggleAuto, false),
+            ("поиск в Яндексе", s.HotkeySearchYandex, false),
+            ("поиск в Google", s.HotkeySearchGoogle, false),
         };
-        foreach (var (name, value) in hotkeys)
+        foreach (var (name, value, required) in hotkeys)
         {
+            if (value.Length == 0 && !required) continue; // необязательные можно очистить (Esc в поле)
             if (!HotkeyGesture.TryParse(value, out _))
             {
                 MessageBox.Show(this, $"Горячая клавиша «{name}» задана неверно или пуста.", "PuntoAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
         }
-        if (hotkeys.Select(h => h.Value.ToLowerInvariant()).Distinct().Count() != hotkeys.Length)
+        var used = hotkeys.Where(h => h.Value.Length > 0).Select(h => h.Value.ToLowerInvariant()).ToList();
+        if (used.Count != used.Distinct().Count())
         {
             MessageBox.Show(this, "Горячие клавиши не должны совпадать.", "PuntoAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;

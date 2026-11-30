@@ -18,6 +18,15 @@ public sealed class AppSettings
     public bool AutoSwitchOnSpace { get; set; } = true;
     public string HotkeyConvertLastWord { get; set; } = "Pause";
     public string HotkeyConvertSelection { get; set; } = "Shift+Pause";
+    /// <summary>Вкл/выкл автопереключение. Пусто — без горячей клавиши.</summary>
+    public string HotkeyToggleAuto { get; set; } = "Alt+Pause";
+    /// <summary>Одиночное нажатие правого Ctrl переключает раскладку EN↔RU.</summary>
+    public bool SwitchLayoutByRightCtrl { get; set; } = true;
+    // --- Поиск выделенного текста ---
+    public string HotkeySearchYandex { get; set; } = "Ctrl+Alt+Y";
+    public string HotkeySearchGoogle { get; set; } = "Ctrl+Alt+S";
+    public string SearchUrlYandex { get; set; } = "https://yandex.ru/search/?text={0}";
+    public string SearchUrlGoogle { get; set; } = "https://www.google.com/search?q={0}";
     public string[] IgnoredWords { get; set; } =
     [
         "http", "https", "html", "css", "sql", "cmd", "ctrl", "npm", "ssh", "git", "pdf", "php", "xml",
@@ -32,11 +41,15 @@ public sealed class AppSettings
     public string Provider { get; set; } = ProviderPresets.Default.Name;
     public string BaseUrl { get; set; } = ProviderPresets.Default.BaseUrl;
     public string Model { get; set; } = ProviderPresets.Default.Model;
-    public string[] FallbackModels { get; set; } = [];
+    public string[] FallbackModels { get; set; } = ProviderPresets.Default.FallbackList;
+    /// <summary>Спрашивать основную и запасные модели одновременно — берётся самый быстрый ответ.</summary>
+    public bool RaceModels { get; set; } = true;
+    /// <summary>Для OpenRouter отключать «рассуждения» модели (быстрее).</summary>
+    public bool DisableReasoning { get; set; } = true;
     /// <summary>Ключ, зашифрованный DPAPI (base64). Открытым текстом на диск не пишется.</summary>
     public string ApiKeyProtected { get; set; } = "";
     public double Temperature { get; set; }
-    public int TimeoutSeconds { get; set; } = 30;
+    public int TimeoutSeconds { get; set; } = 25;
     public string ProxyUrl { get; set; } = "";
     public CorrectionMode Mode { get; set; } = CorrectionMode.WithGrammar;
     public string ExtraInstructions { get; set; } = "";

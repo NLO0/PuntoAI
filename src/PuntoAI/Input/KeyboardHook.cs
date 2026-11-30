@@ -15,6 +15,7 @@ internal sealed class KeyboardHook : IDisposable
 
     /// <summary>Вернуть true, чтобы «съесть» нажатие.</summary>
     public Func<KeyEvent, bool>? KeyDown;
+    public Action<KeyEvent>? KeyUp;
     public Action? MouseClick;
 
     public KeyboardHook()
@@ -40,7 +41,9 @@ internal sealed class KeyboardHook : IDisposable
         if (nCode >= 0)
         {
             int msg = wParam.ToInt32();
-            if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
+            bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+            bool up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+            if (down || up)
             {
                 var kb = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
                 // Собственные (и чужие синтетические) события не обрабатываем — так нет петли обратной связи.
@@ -53,7 +56,8 @@ internal sealed class KeyboardHook : IDisposable
                         (GetKeyState(VK_CAPITAL) & 1) != 0);
                     try
                     {
-                        if (KeyDown?.Invoke(ev) == true) return (IntPtr)1;
+                        if (down) { if (KeyDown?.Invoke(ev) == true) return (IntPtr)1; }
+                        else KeyUp?.Invoke(ev);
                     }
                     catch (Exception ex)
                     {
