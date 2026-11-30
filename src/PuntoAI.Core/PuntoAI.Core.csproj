@@ -8,4 +8,9 @@
     <RootNamespace>PuntoAI.Core</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Списки частотных слов (см. THIRD-PARTY-NOTICES.md) -->
+    <EmbeddedResource Include="Data\*.txt.gz" LogicalName="PuntoAI.Core.Data.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

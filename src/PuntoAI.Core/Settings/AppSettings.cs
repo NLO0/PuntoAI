@@ -35,7 +35,7 @@ public sealed class AppSettings
     public string[] ExcludedProcesses { get; set; } = ["explorer", "keepass", "keepassxc", "bitwarden", "1password"];
 
     // --- AI-коррекция ---
-    public string HotkeyAiCorrection { get; set; } = "Ctrl+Alt+G";
+    public string HotkeyAiCorrection { get; set; } = "Ctrl+Shift+F";
     public bool AutoCheckSentences { get; set; }
     public int AutoCheckIdleMs { get; set; } = 1500;
     public string Provider { get; set; } = ProviderPresets.Default.Name;

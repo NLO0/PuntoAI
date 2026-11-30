@@ -26,6 +26,7 @@ internal sealed class TrayApp : ApplicationContext
     public TrayApp()
     {
         _settings = SettingsStore.Load(out bool existed);
+        Task.Run(WordDictionary.Preload); // словари слов грузим в фоне
         _controller = new CorrectionController(() => _settings, Notify, OpenSettings);
         _search = new SearchService(() => _settings, Notify);
 

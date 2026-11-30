@@ -32,16 +32,36 @@ public class LayoutMapTests
     }
 }
 
+public class WordDictionaryTests
+{
+    [Theory]
+    [InlineData("еще", true)] [InlineData("лучше", true)] [InlineData("привет", true)] [InlineData("программа", true)]
+    [InlineData("hello", false)] [InlineData("keyboard", false)]
+    public void KnownWords_AreFound(string word, bool russian) =>
+        Assert.True(WordDictionary.Default.IsKnown(word, russian));
+
+    [Fact] public void Gibberish_IsUnknown()
+    {
+        Assert.False(WordDictionary.Default.IsKnown("kexit", false));
+        Assert.False(WordDictionary.Default.IsKnown("руддщ", true));
+    }
+}
+
 public class WordDetectorTests
 {
     private readonly WordDetector _d = new(new[] { "http" });
 
-    [Fact]
-    public void RussianTypedInEnglishLayout_Switches()
+    [Theory]
+    [InlineData("ghbdtn", "привет")]
+    [InlineData("kexit", "лучше")]
+    [InlineData("ntcn", "тест")]
+    [InlineData("rjvgm.nth", "компьютер")]
+    [InlineData("Ghbdtn", "Привет")]
+    public void RussianTypedInEnglishLayout_Switches(string keys, string expected)
     {
-        var r = _d.Analyze("ghbdtn", LayoutKind.English);
+        var r = _d.Analyze(keys, LayoutKind.English);
         Assert.True(r.ShouldSwitch);
-        Assert.Equal("привет", r.Replacement);
+        Assert.Equal(expected, r.Replacement);
         Assert.Equal(LayoutKind.Russian, r.Target);
     }
 
@@ -54,13 +74,16 @@ public class WordDetectorTests
         Assert.Equal(LayoutKind.English, r.Target);
     }
 
+    // «еще» в русской раскладке — это клавиши "tot"; раньше программа ошибочно меняла его на английское.
     [Theory]
-    [InlineData("hello")] [InlineData("world")] [InlineData("function")] [InlineData("keyboard")] [InlineData("window")]
-    public void NormalEnglish_NotTouched(string w) => Assert.False(_d.Analyze(w, LayoutKind.English).ShouldSwitch);
+    [InlineData("tot")] [InlineData("xnj")] [InlineData("rjulf")] [InlineData("nj;t")] [InlineData("ntgthm")]
+    public void NormalRussianWords_AreNotTouched(string latinKeys) =>
+        Assert.False(_d.Analyze(latinKeys, LayoutKind.Russian).ShouldSwitch);
 
     [Theory]
-    [InlineData("ghbdtn")] [InlineData("vbh")] [InlineData("ghjuhfvvf")]
-    public void NormalRussian_NotTouched(string latinKeys) => Assert.False(_d.Analyze(latinKeys, LayoutKind.Russian).ShouldSwitch);
+    [InlineData("hello")] [InlineData("world")] [InlineData("function")] [InlineData("keyboard")] [InlineData("window")] [InlineData("the")]
+    public void NormalEnglishWords_AreNotTouched(string w) =>
+        Assert.False(_d.Analyze(w, LayoutKind.English).ShouldSwitch);
 
     [Fact] public void ShortWords_Ignored() => Assert.False(_d.Analyze("ab", LayoutKind.English).ShouldSwitch);
     [Fact] public void IgnoredList_Respected() => Assert.False(new WordDetector(new[] { "ghbdtn" }).Analyze("ghbdtn", LayoutKind.English).ShouldSwitch);
@@ -72,5 +95,13 @@ public class WordDetectorTests
         var r = _d.Analyze("ghbdtn,", LayoutKind.English);
         Assert.True(r.ShouldSwitch);
         Assert.Equal("привет,", r.Replacement);
+    }
+
+    [Fact]
+    public void TrailingPeriod_IsKeptAsPunctuation()
+    {
+        var r = _d.Analyze("ntcn.", LayoutKind.English);
+        Assert.True(r.ShouldSwitch);
+        Assert.Equal("тест.", r.Replacement);
     }
 }
