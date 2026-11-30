@@ -9,8 +9,32 @@ namespace PuntoAI.Services;
 
 internal static class SettingsStore
 {
-    public static string Dir => Path.Combine(
+    private static readonly string AppDataDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PuntoAI");
+
+    /// <summary>Папка настроек и лога: рядом с exe. Если туда нельзя писать (Program Files) — %AppData%\PuntoAI.</summary>
+    public static string Dir { get; } = ResolveDir();
+
+    private static string ResolveDir()
+    {
+        var exeDir = Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
+        return CanWrite(exeDir) ? exeDir : AppDataDir;
+    }
+
+    private static bool CanWrite(string dir)
+    {
+        try
+        {
+            var probe = Path.Combine(dir, $".write-test-{Guid.NewGuid():N}");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public static string FilePath => Path.Combine(Dir, "settings.json");
 
@@ -22,6 +46,13 @@ internal static class SettingsStore
 
     public static AppSettings Load(out bool existed)
     {
+        // Переезд со старого места (%AppData%\PuntoAI) — один раз.
+        var legacy = Path.Combine(AppDataDir, "settings.json");
+        if (!File.Exists(FilePath) && File.Exists(legacy) && !string.Equals(Dir, AppDataDir, StringComparison.OrdinalIgnoreCase))
+        {
+            try { File.Copy(legacy, FilePath); } catch (Exception ex) { Log.Error("settings-migrate", ex); }
+        }
+
         existed = File.Exists(FilePath);
         if (!existed) return new AppSettings();
         try

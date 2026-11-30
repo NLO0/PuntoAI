@@ -19,12 +19,12 @@ public sealed class AppSettings
     public string HotkeyConvertLastWord { get; set; } = "Pause";
     public string HotkeyConvertSelection { get; set; } = "Shift+Pause";
     /// <summary>Вкл/выкл автопереключение. Пусто — без горячей клавиши.</summary>
-    public string HotkeyToggleAuto { get; set; } = "Alt+Pause";
+    public string HotkeyToggleAuto { get; set; } = "Ctrl+Alt+Insert";
     /// <summary>Одиночное нажатие правого Ctrl переключает раскладку EN↔RU.</summary>
     public bool SwitchLayoutByRightCtrl { get; set; } = true;
     // --- Поиск выделенного текста ---
-    public string HotkeySearchYandex { get; set; } = "Ctrl+Alt+Y";
-    public string HotkeySearchGoogle { get; set; } = "Ctrl+Alt+S";
+    public string HotkeySearchYandex { get; set; } = "Alt+Shift+G";
+    public string HotkeySearchGoogle { get; set; } = "Ctrl+Alt+Shift+G";
     public string SearchUrlYandex { get; set; } = "https://yandex.ru/search/?text={0}";
     public string SearchUrlGoogle { get; set; } = "https://www.google.com/search?q={0}";
     public string[] IgnoredWords { get; set; } =
@@ -32,7 +32,7 @@ public sealed class AppSettings
         "http", "https", "html", "css", "sql", "cmd", "ctrl", "npm", "ssh", "git", "pdf", "php", "xml",
         "json", "www", "com", "ftp", "dll", "exe", "api", "gpt", "lan", "wan", "dns", "vpn",
     ];
-    public string[] ExcludedProcesses { get; set; } = ["keepass", "keepassxc", "bitwarden", "1password"];
+    public string[] ExcludedProcesses { get; set; } = ["explorer", "keepass", "keepassxc", "bitwarden", "1password"];
 
     // --- AI-коррекция ---
     public string HotkeyAiCorrection { get; set; } = "Ctrl+Alt+G";
