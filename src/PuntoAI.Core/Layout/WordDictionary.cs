@@ -26,6 +26,9 @@ public sealed class WordDictionary
         _en = new Lazy<Dictionary<string, int>>(() => ToRanks(english()));
     }
 
+    /// <summary>Словари уже загружены (иначе первое обращение к ним заблокирует вызывающий поток на время загрузки).</summary>
+    public static bool IsReady => Default._ru.IsValueCreated && Default._en.IsValueCreated;
+
     /// <summary>Загрузить словари заранее (в фоне), чтобы первое слово не тормозило.</summary>
     public static void Preload()
     {

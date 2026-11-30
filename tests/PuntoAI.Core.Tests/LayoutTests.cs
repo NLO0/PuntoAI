@@ -32,6 +32,43 @@ public class LayoutMapTests
     }
 }
 
+public class KeyReplayTests
+{
+    [Theory]
+    [InlineData('k', 0x4B, false)] [InlineData('K', 0x4B, true)]
+    [InlineData(';', 0xBA, false)] [InlineData(':', 0xBA, true)]
+    [InlineData('\'', 0xDE, false)] [InlineData('[', 0xDB, false)] [InlineData(',', 0xBC, false)]
+    public void LatinChar_MapsToPhysicalKey(char c, int vk, bool shift)
+    {
+        Assert.True(KeyChars.TryGetKey(c, false, out var v, out var sh));
+        Assert.Equal(vk, v);
+        Assert.Equal(shift, sh);
+    }
+
+    [Fact] public void CapsLock_InvertsLetterShift()
+    {
+        Assert.True(KeyChars.TryGetKey('k', true, out _, out var lower)); Assert.True(lower);
+        Assert.True(KeyChars.TryGetKey('K', true, out _, out var upper)); Assert.False(upper);
+    }
+
+    [Fact] public void RoundTrip_WithTryGetLatin()
+    {
+        foreach (var c in "abcxyzABCXYZ;'[],.`")
+        {
+            Assert.True(KeyChars.TryGetKey(c, false, out var vk, out var shift));
+            Assert.True(KeyChars.TryGetLatin(vk, shift, false, out var back));
+            Assert.Equal(c, back);
+        }
+    }
+
+    [Fact] public void Punctuation_UsesSlashKeyInRussianLayout()
+    {
+        Assert.True(KeyChars.TryGetPunctuationKey('.', true, out var v1, out var s1)); Assert.Equal((0xBF, false), (v1, s1));
+        Assert.True(KeyChars.TryGetPunctuationKey(',', true, out var v2, out var s2)); Assert.Equal((0xBF, true), (v2, s2));
+        Assert.True(KeyChars.TryGetPunctuationKey(',', false, out var v3, out var s3)); Assert.Equal((0xBC, false), (v3, s3));
+    }
+}
+
 public class WordDictionaryTests
 {
     [Theory]

@@ -26,6 +26,23 @@ internal static class TextInjector
     public static void Chord(int modifierVk, int keyVk) =>
         Send(new List<INPUT> { Vk(modifierVk, false), Vk(keyVk, false), Vk(keyVk, true), Vk(modifierVk, true) });
 
+    /// <summary>
+    /// Нажимает физические клавиши (как при ручном наборе): символы получаются в той раскладке, которая сейчас активна.
+    /// Это самый совместимый способ ввода — его понимают и те приложения, где Unicode-ввод ломается.
+    /// </summary>
+    public static void TypeKeys(IReadOnlyList<(int Vk, bool Shift)> keys)
+    {
+        var list = new List<INPUT>(keys.Count * 4);
+        foreach (var (vk, shift) in keys)
+        {
+            if (shift) list.Add(Vk(VK_SHIFT, false));
+            list.Add(Vk(vk, false));
+            list.Add(Vk(vk, true));
+            if (shift) list.Add(Vk(VK_SHIFT, true));
+        }
+        Send(list);
+    }
+
     /// <summary>Печатает текст как Unicode-символы (работает при любой текущей раскладке).</summary>
     public static void TypeText(string text)
     {
@@ -55,6 +72,7 @@ internal static class TextInjector
             ki = new KEYBDINPUT
             {
                 wVk = (ushort)vk,
+                wScan = (ushort)MapVirtualKey((uint)vk, 0),
                 dwFlags = (up ? KEYEVENTF_KEYUP : 0u) | (IsExtended(vk) ? KEYEVENTF_EXTENDEDKEY : 0u),
                 dwExtraInfo = Marker,
             }

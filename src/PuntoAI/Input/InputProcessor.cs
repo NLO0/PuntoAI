@@ -165,22 +165,72 @@ internal sealed class InputProcessor : IDisposable
 
         if (!_s.EnableLayoutSwitcher || !_s.AutoSwitchOnSpace || IsExcludedProcess()) return;
 
+        if (!WordDictionary.IsReady) return; // словари ещё грузятся — не задерживаем нажатие клавиши
+
         var layout = LayoutHelper.GetCurrent();
         var decision = _detector.Analyze(word, layout);
-        if (decision.ShouldSwitch) Post(() => ApplyAutoSwitch(word, decision, stamp));
+        if (decision.ShouldSwitch) Post(() => ApplyAutoSwitchAsync(word, decision, stamp));
     }
 
-    private void ApplyAutoSwitch(string word, SwitchDecision d, long stamp)
+    private async void ApplyAutoSwitchAsync(string word, SwitchDecision d, long stamp)
     {
-        // Если пользователь уже успел набрать что-то ещё — не рискуем и ничего не стираем.
-        if (_keys != stamp || KeyState.AnyModifierDown()) return;
         try
         {
-            TextInjector.Backspace(word.Length + 1);           // слово + пробел
-            TextInjector.TypeText(d.Replacement + " ");
-            LayoutHelper.Switch(d.Target);
+            if (_keys != stamp || KeyState.AnyModifierDown()) return;
+            await RetypeAsync(word.Length + 1, d.CoreKeys, d.TailKeys, " ", d.Target, d.Replacement + " ", stamp);
         }
         catch (Exception ex) { Log.Error("auto-switch", ex); }
+    }
+
+    /// <summary>
+    /// Стирает набранное и вводит то же самое в другой раскладке: сначала переключает раскладку, затем заново
+    /// «нажимает» те же физические клавиши. Если раскладка не переключилась — вводит готовый текст как Unicode.
+    /// </summary>
+    private async Task RetypeAsync(int deleteCount, string coreKeys, string tailKeys, string delims,
+                                   LayoutKind target, string fallbackText, long? stamp)
+    {
+        LayoutHelper.Switch(target);
+        bool switched = false;
+        for (int i = 0; i < 40 && !switched; i++)   // до ~200 мс ждём, пока приложение примет новую раскладку
+        {
+            await Task.Delay(5);
+            switched = LayoutHelper.GetCurrent() == target;
+        }
+
+        // Пользователь успел нажать что-то ещё — ничего не стираем (раскладка уже переключена).
+        if (stamp != null && _keys != stamp) return;
+
+        TextInjector.Backspace(deleteCount);
+
+        var keys = new List<(int Vk, bool Shift)>();
+        bool caps = (GetKeyState(VK_CAPITAL) & 1) != 0;
+        bool mappable = switched;
+        foreach (var c in coreKeys)
+        {
+            if (!KeyChars.TryGetKey(c, caps, out var vk, out var sh)) { mappable = false; break; }
+            keys.Add((vk, sh));
+        }
+        if (mappable)
+        {
+            foreach (var c in tailKeys)
+            {
+                if (!KeyChars.TryGetPunctuationKey(c, target == LayoutKind.Russian, out var vk, out var sh)
+                    && !KeyChars.TryGetKey(c, caps, out vk, out sh)) { mappable = false; break; }
+                keys.Add((vk, sh));
+            }
+            foreach (var _ in delims) keys.Add((VK_SPACE, false));
+        }
+
+        if (mappable)
+        {
+            await Task.Delay(10);
+            TextInjector.TypeKeys(keys);
+        }
+        else
+        {
+            Log.Info("retype: fallback to Unicode input");
+            TextInjector.TypeText(fallbackText);
+        }
     }
 
     private bool IsExcludedProcess()
@@ -215,9 +265,9 @@ internal sealed class InputProcessor : IDisposable
 
             await KeyState.WaitModifiersReleasedAsync();
             var (core, tail) = WordDetector.SplitTail(keys);
-            TextInjector.Backspace(keys.Length + delims.Length);
-            TextInjector.TypeText((toRu ? LayoutMap.EnToRu(core) : core) + tail + delims);
-            LayoutHelper.Switch(toRu ? LayoutKind.Russian : LayoutKind.English);
+            var target = toRu ? LayoutKind.Russian : LayoutKind.English;
+            string fallback = (toRu ? LayoutMap.EnToRu(core) : core) + tail + delims;
+            await RetypeAsync(keys.Length + delims.Length, core, tail, delims, target, fallback, stamp: null);
         }
         catch (Exception ex) { Log.Error("convert-last-word", ex); }
     }

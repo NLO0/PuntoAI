@@ -1,6 +1,6 @@
 namespace PuntoAI.Core.Layout;
 
-public sealed record SwitchDecision(bool ShouldSwitch, string Replacement, LayoutKind Target)
+public sealed record SwitchDecision(bool ShouldSwitch, string Replacement, LayoutKind Target, string CoreKeys = "", string TailKeys = "")
 {
     public static readonly SwitchDecision None = new(false, "", LayoutKind.Other);
 }
@@ -51,7 +51,7 @@ public sealed class WordDetector
             if (rank < 0 || rank >= bestRank) continue;
 
             bestRank = rank;
-            best = new SwitchDecision(true, target + tail, toRussian ? LayoutKind.Russian : LayoutKind.English);
+            best = new SwitchDecision(true, target + tail, toRussian ? LayoutKind.Russian : LayoutKind.English, core, tail);
         }
         return best;
     }

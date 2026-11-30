@@ -56,6 +56,42 @@ public static class KeyChars
     public static bool IsWordKey(int vk) =>
         (vk >= 0x41 && vk <= 0x5A) || vk is 0xC0 or 0xDB or 0xDD or 0xBA or 0xDE or 0xBC or 0xBE;
 
+    private static readonly (int Vk, string Pair)[] Pairs =
+    {
+        (0xC0, "`~"), (0xDB, "[{"), (0xDD, "]}"), (0xBA, ";:"), (0xDE, "'\""), (0xBC, ",<"), (0xBE, ".>"), (0xBF, "/?"),
+    };
+
+    /// <summary>Обратное преобразование: какую физическую клавишу (и с Shift или без) нажать, чтобы получить символ EN-раскладки.</summary>
+    public static bool TryGetKey(char latin, bool capsLock, out int vk, out bool shift)
+    {
+        vk = 0;
+        shift = false;
+        if (latin >= 'a' && latin <= 'z') { vk = latin - 32; shift = capsLock; return true; }
+        if (latin >= 'A' && latin <= 'Z') { vk = latin; shift = !capsLock; return true; }
+        foreach (var (code, pair) in Pairs)
+        {
+            int i = pair.IndexOf(latin);
+            if (i < 0) continue;
+            vk = code;
+            shift = i == 1;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Клавиша для знака препинания «,» или «.» в хвосте слова. В русской раскладке они стоят на клавише «/»,
+    /// в английской — на собственных клавишах.
+    /// </summary>
+    public static bool TryGetPunctuationKey(char c, bool russianLayout, out int vk, out bool shift)
+    {
+        vk = 0;
+        shift = false;
+        if (c == '.') { vk = russianLayout ? 0xBF : 0xBE; return true; }
+        if (c == ',') { vk = russianLayout ? 0xBF : 0xBC; shift = russianLayout; return true; }
+        return false;
+    }
+
     public static bool TryGetLatin(int vk, bool shift, bool capsLock, out char c)
     {
         c = '\0';
