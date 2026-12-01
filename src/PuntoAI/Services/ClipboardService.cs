@@ -13,8 +13,30 @@ internal readonly record struct CaptureResult(string? Text, bool SelectedLine);
 /// </summary>
 internal static class ClipboardService
 {
+    private static int _internalDepth;
+    private static long _suppressUntil;
+
+    /// <summary>
+    /// Идёт (или только что закончилась) наша собственная операция с буфером обмена — монитор истории её не записывает.
+    /// </summary>
+    public static bool IsInternalActive => _internalDepth > 0 || Environment.TickCount64 < _suppressUntil;
+
+    private sealed class InternalScope : IDisposable
+    {
+        public InternalScope() => _internalDepth++;
+
+        public void Dispose()
+        {
+            _internalDepth--;
+            _suppressUntil = Environment.TickCount64 + 800; // уведомления об изменении приходят с небольшой задержкой
+        }
+    }
+
+    public static IDisposable Internal() => new InternalScope();
+
     public static async Task<CaptureResult> CaptureSelectionAsync(bool selectLineIfEmpty)
     {
+        using var _ = Internal();
         var snapshot = ClipboardSnapshot.Take();
         try
         {
@@ -34,8 +56,10 @@ internal static class ClipboardService
         }
     }
 
+    /// <summary>Вставляет текст через Ctrl+V и возвращает прежнее содержимое буфера обмена.</summary>
     public static async Task PasteAsync(string text)
     {
+        using var _ = Internal();
         var snapshot = ClipboardSnapshot.Take();
         try
         {
@@ -48,6 +72,23 @@ internal static class ClipboardService
         {
             snapshot.Restore();
         }
+    }
+
+    /// <summary>Вставка из истории/шаблонов: выбранное содержимое остаётся в буфере обмена.</summary>
+    public static async Task PasteKeepAsync(string? text, Image? image)
+    {
+        using var _ = Internal();
+        SetClipboard(text, image);
+        await Task.Delay(40);
+        TextInjector.Chord(VK_CONTROL, 'V');
+        await Task.Delay(250);
+    }
+
+    public static void SetClipboard(string? text, Image? image)
+    {
+        using var _ = Internal();
+        if (image != null) Clipboard.SetImage(image);
+        else if (text != null) Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText, text), true, 10, 50);
     }
 
     private static async Task<string?> CopyAsync()

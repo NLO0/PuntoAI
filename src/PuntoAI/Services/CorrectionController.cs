@@ -1,5 +1,6 @@
 using PuntoAI.Core.Ai;
 using PuntoAI.Core.Diff;
+using PuntoAI.Core.Spelling;
 using PuntoAI.Core.Settings;
 using PuntoAI.Input;
 using PuntoAI.UI;
@@ -31,8 +32,8 @@ internal sealed class CorrectionController
         return !needsKey || !string.IsNullOrEmpty(s.ApiKeyProtected);
     }
 
-    /// <summary>Горячая клавиша AI-коррекции.</summary>
-    public async Task RunAsync()
+    /// <summary>Горячая клавиша AI-коррекции (offline = мгновенная проверка опечаток по словарю без интернета).</summary>
+    public async Task RunAsync(bool offline = false)
     {
         if (_busy) return;
         _busy = true;
@@ -41,7 +42,7 @@ internal sealed class CorrectionController
         try
         {
             var s = _settings();
-            if (!IsConfigured(s))
+            if (!offline && !IsConfigured(s))
             {
                 _notify("Сначала укажите API-ключ и модель в настройках.", true);
                 _openSettings();
@@ -67,7 +68,12 @@ internal sealed class CorrectionController
             }
 
             CorrectionResult? result = null;
-            if (_cache is { } c && Same(c.Original, original)) result = c.Result;   // уже проверено в фоне
+            if (offline)
+            {
+                string original0 = original;
+                result = await Task.Run(() => new CorrectionResult(new SpellFixer().Fix(original0), "офлайн-словарь (только опечатки)"));
+            }
+            else if (_cache is { } c && Same(c.Original, original)) result = c.Result;   // уже проверено в фоне
             if (result == null)
             {
                 _notify("Проверяю текст…", false);

@@ -50,6 +50,10 @@ public sealed class WordDictionary
         return rank < core || word.Length >= FullListMinLength ? rank : -1;
     }
 
+    /// <summary>Частотный ранг слова (слово уже в нижнем регистре) или -1, если слова нет в словаре.</summary>
+    public int GetRank(string lowerWord, bool russian) =>
+        lowerWord.Length == 0 ? -1 : ((russian ? _ru : _en).Value.TryGetValue(lowerWord, out var r) ? r : -1);
+
     private int Rank(string word, bool russian)
     {
         if (word.Length == 0) return -1;

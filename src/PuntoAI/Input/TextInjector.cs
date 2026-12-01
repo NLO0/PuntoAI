@@ -62,6 +62,52 @@ internal static class TextInjector
         Send(list);
     }
 
+    /// <summary>
+    /// Атомарная замена: стереть N символов, при необходимости переключить CapsLock и ввести клавиши — одним вызовом SendInput,
+    /// чтобы нажатия пользователя не могли вклиниться посередине.
+    /// </summary>
+    public static void ReplaceWithKeys(int backspaces, bool toggleCaps, IReadOnlyList<(int Vk, bool Shift)> keys)
+    {
+        var list = new List<INPUT>(backspaces * 2 + keys.Count * 4 + 4);
+        AddBackspaces(list, backspaces, toggleCaps);
+        foreach (var (vk, shift) in keys)
+        {
+            if (shift) list.Add(Vk(VK_SHIFT, false));
+            list.Add(Vk(vk, false));
+            list.Add(Vk(vk, true));
+            if (shift) list.Add(Vk(VK_SHIFT, true));
+        }
+        Send(list);
+    }
+
+    public static void ReplaceWithText(int backspaces, bool toggleCaps, string text)
+    {
+        var list = new List<INPUT>(backspaces * 2 + text.Length * 2 + 4);
+        AddBackspaces(list, backspaces, toggleCaps);
+        foreach (var c in text)
+        {
+            if (c == '\r') continue;
+            if (c == '\n') { list.Add(Vk(VK_RETURN, false)); list.Add(Vk(VK_RETURN, true)); continue; }
+            list.Add(Uni(c, false));
+            list.Add(Uni(c, true));
+        }
+        Send(list);
+    }
+
+    private static void AddBackspaces(List<INPUT> list, int count, bool toggleCaps)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            list.Add(Vk(VK_BACK, false));
+            list.Add(Vk(VK_BACK, true));
+        }
+        if (toggleCaps)
+        {
+            list.Add(Vk(VK_CAPITAL, false));
+            list.Add(Vk(VK_CAPITAL, true));
+        }
+    }
+
     private static bool IsExtended(int vk) => (vk >= 0x21 && vk <= 0x28) || vk == 0x2D || vk == 0x2E;
 
     private static INPUT Vk(int vk, bool up) => new()
@@ -95,7 +141,7 @@ internal static class TextInjector
 
     private static void Send(List<INPUT> inputs)
     {
-        const int chunk = 200;
+        const int chunk = 1000;
         int size = Marshal.SizeOf<INPUT>();
         for (int i = 0; i < inputs.Count; i += chunk)
         {

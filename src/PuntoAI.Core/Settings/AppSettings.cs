@@ -22,6 +22,19 @@ public sealed class AppSettings
     public string HotkeyToggleAuto { get; set; } = "Ctrl+Alt+Insert";
     /// <summary>Одиночное нажатие правого Ctrl переключает раскладку EN↔RU.</summary>
     public bool SwitchLayoutByRightCtrl { get; set; } = true;
+    // --- Быстрые инструменты ---
+    public string HotkeyOfflineCheck { get; set; } = "Ctrl+Alt+F";
+    public string HotkeyTextTools { get; set; } = "Ctrl+Alt+T";
+
+    // --- Буфер обмена и шаблоны ---
+    public bool ClipboardEnabled { get; set; } = true;
+    public string HotkeyClipboard { get; set; } = "Ctrl+Alt+V";
+    public int ClipboardHistoryLimit { get; set; } = 500;
+    public bool ClipboardSaveImages { get; set; } = true;
+    /// <summary>Хранить историю на диске (в зашифрованном виде, DPAPI). Иначе история живёт только до выхода из программы.</summary>
+    public bool ClipboardPersist { get; set; } = true;
+    public string[] ClipboardIgnoredProcesses { get; set; } = ["keepass", "keepassxc", "bitwarden", "1password"];
+
     // --- Поиск выделенного текста ---
     public string HotkeySearchYandex { get; set; } = "Alt+Shift+G";
     public string HotkeySearchGoogle { get; set; } = "Ctrl+Alt+Shift+G";
@@ -32,6 +45,10 @@ public sealed class AppSettings
         "http", "https", "html", "css", "sql", "cmd", "ctrl", "npm", "ssh", "git", "pdf", "php", "xml",
         "json", "www", "com", "ftp", "dll", "exe", "api", "gpt", "lan", "wan", "dns", "vpn",
     ];
+    /// <summary>Исправлять «ПРивет» → «Привет».</summary>
+    public bool FixTwoInitialCaps { get; set; } = true;
+    /// <summary>Исправлять слова, набранные при случайно включённом CapsLock («pРИВЕТ» → «Привет»).</summary>
+    public bool FixStuckCapsLock { get; set; } = true;
     public string[] ExcludedProcesses { get; set; } = ["explorer", "keepass", "keepassxc", "bitwarden", "1password"];
 
     // --- AI-коррекция ---

@@ -15,6 +15,7 @@ internal static class NativeMethods
     public const int WM_RBUTTONDOWN = 0x0204;
     public const int WM_MBUTTONDOWN = 0x0207;
     public const uint WM_INPUTLANGCHANGEREQUEST = 0x0050;
+    public const int WM_CLIPBOARDUPDATE = 0x031D;
     public const uint LLKHF_INJECTED = 0x10;
 
     public const uint INPUT_KEYBOARD = 1;
@@ -126,6 +127,17 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern uint GetClipboardSequenceNumber();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetClipboardOwner();
 
     [DllImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
     public static extern uint MapVirtualKey(uint uCode, uint uMapType);

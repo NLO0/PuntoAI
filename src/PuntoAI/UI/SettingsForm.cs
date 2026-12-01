@@ -14,6 +14,13 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox _startup = new() { Text = "Запускать вместе с Windows", AutoSize = true };
     private readonly HotkeyBox _hkAi = new(), _hkLast = new(), _hkSel = new(), _hkToggle = new(), _hkYandex = new(), _hkGoogle = new();
     private readonly CheckBox _rctrl = new() { Text = "Переключать раскладку по правому Ctrl", AutoSize = true };
+    private readonly HotkeyBox _hkOffline = new(), _hkTools = new(), _hkClip = new();
+    private readonly CheckBox _fixTwo = new() { Text = "Исправлять «ПРивет» → «Привет» (две заглавные в начале слова)", AutoSize = true };
+    private readonly CheckBox _fixStuck = new() { Text = "Исправлять набор при залипшем CapsLock («pРИВЕТ» → «Привет») и выключать его", AutoSize = true };
+    private readonly CheckBox _clipEnabled = new() { Text = "Вести историю буфера обмена", AutoSize = true };
+    private readonly CheckBox _clipPersist = new() { Text = "Сохранять историю на диск (в зашифрованном виде)", AutoSize = true };
+    private readonly CheckBox _clipImages = new() { Text = "Сохранять в истории изображения", AutoSize = true };
+    private readonly NumericUpDown _clipLimit = new() { Minimum = 20, Maximum = 5000, Increment = 50 };
     private readonly CheckBox _race = new() { Text = "Спрашивать несколько моделей одновременно (быстрее ответ)", AutoSize = true };
     private readonly ComboBox _provider = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox _baseUrl = new(), _model = new(), _fallback = new(), _proxy = new();
@@ -76,6 +83,8 @@ internal sealed class SettingsForm : Form
         Section("Раскладка");
         Wide(_layout);
         Wide(_rctrl);
+        Wide(_fixTwo);
+        Wide(_fixStuck);
         Row("Вкл/выкл автопереключение", _hkToggle);
         Row("Конвертировать последнее слово", _hkLast);
         Row("Конвертировать выделенный текст", _hkSel);
@@ -83,6 +92,15 @@ internal sealed class SettingsForm : Form
         Row("Искать выделенное в Google", _hkGoogle);
         Row("Не слушать приложения (по одному в строке)", _excluded);
         Row("Слова-исключения (не менять раскладку)", _ignored);
+
+        Section("Быстрые инструменты и буфер обмена");
+        Row("Офлайн-проверка опечаток (мгновенно)", _hkOffline);
+        Row("Меню операций над выделенным текстом", _hkTools);
+        Row("Окно буфера обмена и шаблонов", _hkClip);
+        Wide(_clipEnabled);
+        Wide(_clipPersist);
+        Wide(_clipImages);
+        Row("Размер истории, элементов", _clipLimit);
 
         Section("AI-коррекция");
         Row("Горячая клавиша", _hkAi);
@@ -140,6 +158,15 @@ internal sealed class SettingsForm : Form
         _hkGoogle.Text = s.HotkeySearchGoogle;
         _rctrl.Checked = s.SwitchLayoutByRightCtrl;
         _race.Checked = s.RaceModels;
+        _hkOffline.Text = s.HotkeyOfflineCheck;
+        _hkTools.Text = s.HotkeyTextTools;
+        _hkClip.Text = s.HotkeyClipboard;
+        _fixTwo.Checked = s.FixTwoInitialCaps;
+        _fixStuck.Checked = s.FixStuckCapsLock;
+        _clipEnabled.Checked = s.ClipboardEnabled;
+        _clipPersist.Checked = s.ClipboardPersist;
+        _clipImages.Checked = s.ClipboardSaveImages;
+        _clipLimit.Value = Math.Clamp(s.ClipboardHistoryLimit, 20, 5000);
         _provider.SelectedItem = ProviderPresets.Find(s.Provider)?.Name ?? ProviderPresets.CustomName;
         _baseUrl.Text = s.BaseUrl;
         _model.Text = s.Model;
@@ -189,6 +216,15 @@ internal sealed class SettingsForm : Form
         s.HotkeySearchGoogle = _hkGoogle.Text.Trim();
         s.SwitchLayoutByRightCtrl = _rctrl.Checked;
         s.RaceModels = _race.Checked;
+        s.HotkeyOfflineCheck = _hkOffline.Text.Trim();
+        s.HotkeyTextTools = _hkTools.Text.Trim();
+        s.HotkeyClipboard = _hkClip.Text.Trim();
+        s.FixTwoInitialCaps = _fixTwo.Checked;
+        s.FixStuckCapsLock = _fixStuck.Checked;
+        s.ClipboardEnabled = _clipEnabled.Checked;
+        s.ClipboardPersist = _clipPersist.Checked;
+        s.ClipboardSaveImages = _clipImages.Checked;
+        s.ClipboardHistoryLimit = (int)_clipLimit.Value;
         s.Provider = _provider.SelectedItem as string ?? ProviderPresets.CustomName;
         s.BaseUrl = _baseUrl.Text.Trim();
         s.Model = _model.Text.Trim();
@@ -218,6 +254,9 @@ internal sealed class SettingsForm : Form
             ("вкл/выкл автопереключения", s.HotkeyToggleAuto, false),
             ("поиск в Яндексе", s.HotkeySearchYandex, false),
             ("поиск в Google", s.HotkeySearchGoogle, false),
+            ("офлайн-проверка опечаток", s.HotkeyOfflineCheck, false),
+            ("меню операций над текстом", s.HotkeyTextTools, false),
+            ("окно буфера обмена", s.HotkeyClipboard, false),
         };
         foreach (var (name, value, required) in hotkeys)
         {

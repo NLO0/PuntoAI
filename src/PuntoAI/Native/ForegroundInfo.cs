@@ -15,11 +15,12 @@ internal static class ForegroundInfo
         return pid == OwnPid;
     }
 
-    public static string? ProcessName()
+    public static string? ProcessName() => ProcessNameOf(GetForegroundWindow());
+
+    public static string? ProcessNameOf(IntPtr h)
     {
         try
         {
-            var h = GetForegroundWindow();
             if (h == IntPtr.Zero) return null;
             GetWindowThreadProcessId(h, out var pid);
             using var p = Process.GetProcessById((int)pid);

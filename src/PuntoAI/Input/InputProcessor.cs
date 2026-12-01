@@ -20,6 +20,8 @@ internal sealed class InputProcessor : IDisposable
 
     // Слово как последовательность символов EN-раскладки (по физическим клавишам).
     private readonly StringBuilder _word = new();
+    private readonly List<(int Vk, bool Upper)> _wmeta = new();   // клавиши слова и регистр букв (как видит пользователь)
+    private List<(int Vk, bool Upper)> _lastMeta = new();
     private string _last = "";      // последнее законченное слово
     private string _delims = "";    // пробелы после него
 
@@ -31,19 +33,30 @@ internal sealed class InputProcessor : IDisposable
     private long _keys;
     private AppSettings _s = new();
     private WordDetector _detector = new();
-    private HotkeyGesture _hkAi, _hkLast, _hkSel, _hkToggle, _hkYandex, _hkGoogle;
+    private HotkeyGesture _hkAi, _hkLast, _hkSel, _hkToggle, _hkYandex, _hkGoogle, _hkOffline, _hkTools, _hkClip;
+    private PendingAuto? _pending;
     private bool _rctrlArmed;
 
     public event Action? AiCorrectionRequested;
     public event Action<string>? AutoCheckRequested;
     public event Action? ToggleAutoRequested;
     public event Action<SearchEngine>? SearchRequested;
+    public event Action? OfflineCheckRequested;
+    public event Action? TextToolsRequested;
+    public event Action? ClipboardWindowRequested;
+
+    /// <summary>Нажатия, сделанные пользователем, пока шла автозамена предыдущего слова.</summary>
+    private sealed class PendingAuto
+    {
+        public bool Broken;
+        public readonly List<(int Vk, bool Shift)> Extra = new();
+    }
 
     public InputProcessor()
     {
         _ = _ui.Handle; // принудительно создаём дескриптор, чтобы работал BeginInvoke
         _hook.KeyDown = OnKeyDown;
-        _hook.MouseClick = () => { _rctrlArmed = false; ResetAll(); };
+        _hook.MouseClick = () => { _rctrlArmed = false; if (_pending != null) _pending.Broken = true; ResetAll(); };
         _hook.KeyUp = OnKeyUp;
     }
 
@@ -59,6 +72,9 @@ internal sealed class InputProcessor : IDisposable
         HotkeyGesture.TryParse(s.HotkeyToggleAuto, out _hkToggle);
         HotkeyGesture.TryParse(s.HotkeySearchYandex, out _hkYandex);
         HotkeyGesture.TryParse(s.HotkeySearchGoogle, out _hkGoogle);
+        HotkeyGesture.TryParse(s.HotkeyOfflineCheck, out _hkOffline);
+        HotkeyGesture.TryParse(s.HotkeyTextTools, out _hkTools);
+        HotkeyGesture.TryParse(s.HotkeyClipboard, out _hkClip);
         if (!s.AutoCheckSentences)
         {
             _idle?.Stop();
@@ -115,6 +131,11 @@ internal sealed class InputProcessor : IDisposable
         if (TryHotkey(_hkToggle, k, () => ToggleAutoRequested?.Invoke())) return true;
         if (TryHotkey(_hkYandex, k, () => SearchRequested?.Invoke(SearchEngine.Yandex))) return true;
         if (TryHotkey(_hkGoogle, k, () => SearchRequested?.Invoke(SearchEngine.Google))) return true;
+        if (TryHotkey(_hkOffline, k, () => OfflineCheckRequested?.Invoke())) return true;
+        if (TryHotkey(_hkTools, k, () => TextToolsRequested?.Invoke())) return true;
+        if (TryHotkey(_hkClip, k, () => ClipboardWindowRequested?.Invoke())) return true;
+
+        if (_pending != null) TrackPending(k);
 
         // Любые Ctrl/Alt/Win-сочетания меняют текст непредсказуемо — сбрасываем буферы.
         if (k.Ctrl || k.Alt || k.Win) { ResetAll(); return false; }
@@ -127,8 +148,10 @@ internal sealed class InputProcessor : IDisposable
 
         if (KeyChars.IsWordKey(k.Vk) && KeyChars.TryGetLatin(k.Vk, k.Shift, k.Caps, out var ch))
         {
-            if (_delims.Length > 0) { _last = ""; _delims = ""; } // началось новое слово
+            if (_delims.Length > 0) { _last = ""; _lastMeta = new(); _delims = ""; } // началось новое слово
             _word.Append(ch);
+            bool upper = (k.Vk is >= 0x41 and <= 0x5A) ? char.IsUpper(ch) : (k.Shift ^ k.Caps);
+            _wmeta.Add((k.Vk, upper));
         }
         else
         {
@@ -139,14 +162,28 @@ internal sealed class InputProcessor : IDisposable
 
     private void OnBackspace()
     {
-        if (_word.Length > 0) { _word.Length--; return; }
+        if (_word.Length > 0) { _word.Length--; _wmeta.RemoveAt(_wmeta.Count - 1); return; }
         if (_delims.Length > 0)
         {
             _delims = _delims[..^1];
-            if (_delims.Length == 0) { _word.Append(_last); _last = ""; } // стёрли пробел — снова правим слово
+            if (_delims.Length == 0)
+            {
+                _word.Append(_last);          // стёрли пробел — снова правим слово
+                _wmeta.AddRange(_lastMeta);
+                _last = "";
+                _lastMeta = new();
+            }
             return;
         }
         ResetWord();
+    }
+
+    private void TrackPending(KeyEvent k)
+    {
+        var p = _pending!;
+        if (k.Ctrl || k.Alt || k.Win) { p.Broken = true; return; }
+        if (KeyChars.IsWordKey(k.Vk) && KeyChars.TryGetLatin(k.Vk, k.Shift, k.Caps, out _)) p.Extra.Add((k.Vk, k.Shift));
+        else p.Broken = true; // пробел, Backspace, цифры и т.д. — слишком сложно, ничего не стираем
     }
 
     private void OnSpace()
@@ -158,79 +195,152 @@ internal sealed class InputProcessor : IDisposable
         }
 
         string word = _word.ToString();
-        long stamp = _keys;
+        var meta = new List<(int Vk, bool Upper)>(_wmeta);
+        bool capsOn = (GetKeyState(VK_CAPITAL) & 1) != 0;
         _last = word;
+        _lastMeta = meta;
         _delims = " ";
         _word.Clear();
+        _wmeta.Clear();
 
-        if (!_s.EnableLayoutSwitcher || !_s.AutoSwitchOnSpace || IsExcludedProcess()) return;
-
+        bool wantSwitch = _s.EnableLayoutSwitcher && _s.AutoSwitchOnSpace;
+        bool wantCase = _s.FixTwoInitialCaps || _s.FixStuckCapsLock;
+        if (!(wantSwitch || wantCase) || IsExcludedProcess()) return;
         if (!WordDictionary.IsReady) return; // словари ещё грузятся — не задерживаем нажатие клавиши
 
         var layout = LayoutHelper.GetCurrent();
-        var decision = _detector.Analyze(word, layout);
-        if (decision.ShouldSwitch) Post(() => ApplyAutoSwitchAsync(word, decision, stamp));
+        if (layout == LayoutKind.Other) return;
+
+        var decision = wantSwitch ? _detector.Analyze(word, layout) : SwitchDecision.None;
+        LayoutKind lang = decision.ShouldSwitch ? decision.Target : layout;
+        int coreLen = decision.ShouldSwitch ? decision.CoreKeys.Length : WordDetector.SplitTail(word).Core.Length;
+        var caseFix = wantCase ? TryCaseFix(meta, coreLen, lang, capsOn) : null;
+        if (!decision.ShouldSwitch && caseFix == null) return;
+
+        var pending = new PendingAuto();
+        _pending = pending;
+        Post(() => ApplyAutoAsync(word, meta, decision, caseFix, layout, capsOn, pending));
     }
 
-    private async void ApplyAutoSwitchAsync(string word, SwitchDecision d, long stamp)
+    /// <summary>«ПРивет» / залипший CapsLock — только если слово в исправленном виде есть в словаре своего языка.</summary>
+    private CaseFixResult? TryCaseFix(List<(int Vk, bool Upper)> meta, int coreLen, LayoutKind lang, bool capsOn)
+    {
+        if (coreLen < CaseFixer.MinLetters || coreLen > meta.Count) return null;
+        var upper = meta.Take(coreLen).Select(m => m.Upper).ToArray();
+        var fix = CaseFixer.Analyze(upper, capsOn, _s.FixTwoInitialCaps, _s.FixStuckCapsLock);
+        if (fix == null) return null;
+
+        string latinLower = BuildLatin(meta, coreLen, new bool[coreLen]);
+        if (_s.IgnoredWords.Contains(latinLower, StringComparer.OrdinalIgnoreCase)) return null;
+        string screen = lang == LayoutKind.Russian ? LayoutMap.EnToRu(latinLower) : latinLower;
+        return WordDictionary.Default.IsKnown(screen, russian: lang == LayoutKind.Russian) ? fix : null;
+    }
+
+    /// <summary>Слово в символах EN-раскладки с заданным регистром (для словаря и запасного Unicode-ввода).</summary>
+    private static string BuildLatin(List<(int Vk, bool Upper)> meta, int length, bool[]? upperOverride)
+    {
+        var sb = new StringBuilder(length);
+        for (int i = 0; i < length; i++)
+        {
+            bool upper = upperOverride != null && i < upperOverride.Length ? upperOverride[i] : meta[i].Upper;
+            sb.Append(KeyChars.TryGetLatin(meta[i].Vk, upper, false, out var c) ? c : '?');
+        }
+        return sb.ToString();
+    }
+
+    private async void ApplyAutoAsync(string word, List<(int Vk, bool Upper)> meta, SwitchDecision d, CaseFixResult? caseFix,
+                                      LayoutKind layout, bool capsOn, PendingAuto pending)
     {
         try
         {
-            if (_keys != stamp || KeyState.AnyModifierDown()) return;
-            await RetypeAsync(word.Length + 1, d.CoreKeys, d.TailKeys, " ", d.Target, d.Replacement + " ", stamp);
+            bool switchLayout = d.ShouldSwitch;
+            LayoutKind target = switchLayout ? d.Target : layout;
+            int coreLen = switchLayout ? d.CoreKeys.Length : WordDetector.SplitTail(word).Core.Length;
+            string tail = word[coreLen..];
+            bool toggleCaps = caseFix?.ToggleCaps == true;
+            bool capsAfter = toggleCaps ? !capsOn : capsOn;
+
+            // Нажатия повторяем с тем же регистром (или исправленным); CapsLock учитывается через capsAfter.
+            var coreKeys = new List<(int Vk, bool Shift)>(coreLen);
+            for (int i = 0; i < coreLen; i++)
+            {
+                bool upper = caseFix != null && i < caseFix.Upper.Length ? caseFix.Upper[i] : meta[i].Upper;
+                coreKeys.Add((meta[i].Vk, upper ^ capsAfter));
+            }
+
+            string latin = BuildLatin(meta, coreLen, caseFix?.Upper);
+            string fallback = (target == LayoutKind.Russian ? LayoutMap.EnToRu(latin) : latin) + tail + " ";
+
+            await RetypeAsync(word.Length + 1, coreKeys, tail, 1, target, switchLayout, toggleCaps, fallback, pending);
         }
-        catch (Exception ex) { Log.Error("auto-switch", ex); }
+        catch (Exception ex) { Log.Error("auto-fix", ex); }
+        finally { if (_pending == pending) _pending = null; }
     }
 
     /// <summary>
-    /// Стирает набранное и вводит то же самое в другой раскладке: сначала переключает раскладку, затем заново
-    /// «нажимает» те же физические клавиши. Если раскладка не переключилась — вводит готовый текст как Unicode.
+    /// Стирает набранное и вводит то же самое заново. При смене раскладки сначала переключает её, затем «нажимает»
+    /// те же физические клавиши. Стирание и ввод — одним атомарным вызовом SendInput. Если раскладка не переключилась
+    /// (или клавиши не удалось сопоставить) — вводит готовый текст как Unicode.
     /// </summary>
-    private async Task RetypeAsync(int deleteCount, string coreKeys, string tailKeys, string delims,
-                                   LayoutKind target, string fallbackText, long? stamp)
+    private async Task RetypeAsync(int deleteCount, IReadOnlyList<(int Vk, bool Shift)>? coreKeys, string tail, int spaces,
+                                   LayoutKind target, bool switchLayout, bool toggleCaps, string fallbackText, PendingAuto? pending)
     {
-        LayoutHelper.Switch(target);
-        bool switched = false;
-        for (int i = 0; i < 40 && !switched; i++)   // до ~200 мс ждём, пока приложение примет новую раскладку
+        bool switched = !switchLayout;
+        if (switchLayout)
         {
-            await Task.Delay(5);
-            switched = LayoutHelper.GetCurrent() == target;
+            LayoutHelper.Switch(target);
+            for (int i = 0; i < 40 && !switched; i++)   // до ~200 мс ждём, пока приложение примет новую раскладку
+            {
+                await Task.Delay(5);
+                switched = LayoutHelper.GetCurrent() == target;
+            }
         }
 
-        // Пользователь успел нажать что-то ещё — ничего не стираем (раскладка уже переключена).
-        if (stamp != null && _keys != stamp) return;
+        // Пользователь нажал что-то кроме букв (или кликнул) — ничего не стираем, раскладка уже переключена.
+        if (pending is { Broken: true }) return;
+        if (KeyState.AnyModifierDown()) return;
 
-        TextInjector.Backspace(deleteCount);
+        // Буквы, набранные пока шла замена, переносим вместе со словом — иначе они окажутся «перед» ним.
+        var extra = pending?.Extra.ToArray() ?? Array.Empty<(int Vk, bool Shift)>();
 
+        bool mappable = switched && coreKeys != null;
         var keys = new List<(int Vk, bool Shift)>();
-        bool caps = (GetKeyState(VK_CAPITAL) & 1) != 0;
-        bool mappable = switched;
-        foreach (var c in coreKeys)
-        {
-            if (!KeyChars.TryGetKey(c, caps, out var vk, out var sh)) { mappable = false; break; }
-            keys.Add((vk, sh));
-        }
         if (mappable)
         {
-            foreach (var c in tailKeys)
+            keys.AddRange(coreKeys!);
+            foreach (var c in tail)
             {
-                if (!KeyChars.TryGetPunctuationKey(c, target == LayoutKind.Russian, out var vk, out var sh)
-                    && !KeyChars.TryGetKey(c, caps, out vk, out sh)) { mappable = false; break; }
+                int vk; bool sh;
+                if (!KeyChars.TryGetPunctuationKey(c, target == LayoutKind.Russian, out vk, out sh)
+                    && !KeyChars.TryGetKey(c, false, out vk, out sh)) { mappable = false; break; }
                 keys.Add((vk, sh));
             }
-            foreach (var _ in delims) keys.Add((VK_SPACE, false));
+            for (int i = 0; i < spaces; i++) keys.Add((VK_SPACE, false));
+            keys.AddRange(extra);
         }
 
         if (mappable)
         {
-            await Task.Delay(10);
-            TextInjector.TypeKeys(keys);
+            TextInjector.ReplaceWithKeys(deleteCount + extra.Length, toggleCaps, keys);
         }
         else
         {
             Log.Info("retype: fallback to Unicode input");
-            TextInjector.TypeText(fallbackText);
+            string extraText = string.Concat(extra.Select(e => KeyChars.TryGetLatin(e.Vk, e.Shift, false, out var c) ? c : '?'));
+            if (target == LayoutKind.Russian) extraText = LayoutMap.EnToRu(extraText);
+            TextInjector.ReplaceWithText(deleteCount + extra.Length, toggleCaps, fallbackText + extraText);
         }
+    }
+
+    private static List<(int Vk, bool Shift)>? KeysFromLatin(string latin, bool caps)
+    {
+        var list = new List<(int Vk, bool Shift)>(latin.Length);
+        foreach (var c in latin)
+        {
+            if (!KeyChars.TryGetKey(c, caps, out var vk, out var sh)) return null;
+            list.Add((vk, sh));
+        }
+        return list;
     }
 
     private bool IsExcludedProcess()
@@ -242,7 +352,7 @@ internal sealed class InputProcessor : IDisposable
             string.Equals(p.Trim().Replace(".exe", "", StringComparison.OrdinalIgnoreCase), name, StringComparison.OrdinalIgnoreCase));
     }
 
-    private void ResetWord() { _word.Clear(); _last = ""; _delims = ""; }
+    private void ResetWord() { _word.Clear(); _wmeta.Clear(); _last = ""; _lastMeta = new(); _delims = ""; }
 
     private void ResetLine() { _line.Clear(); _idle?.Stop(); }
 
@@ -266,8 +376,10 @@ internal sealed class InputProcessor : IDisposable
             await KeyState.WaitModifiersReleasedAsync();
             var (core, tail) = WordDetector.SplitTail(keys);
             var target = toRu ? LayoutKind.Russian : LayoutKind.English;
+            bool caps = (GetKeyState(VK_CAPITAL) & 1) != 0;
             string fallback = (toRu ? LayoutMap.EnToRu(core) : core) + tail + delims;
-            await RetypeAsync(keys.Length + delims.Length, core, tail, delims, target, fallback, stamp: null);
+            await RetypeAsync(keys.Length + delims.Length, KeysFromLatin(core, caps), tail, delims.Length, target,
+                              switchLayout: true, toggleCaps: false, fallback, pending: null);
         }
         catch (Exception ex) { Log.Error("convert-last-word", ex); }
     }
