@@ -141,7 +141,6 @@ internal sealed class TrayApp : ApplicationContext
             _iconTimer.Dispose();
             _input.Dispose();
             _clip.Dispose();
-            _textTools.Dispose();
             _clipMonitor.Dispose();
             _tray.Visible = false;
             _tray.Dispose();

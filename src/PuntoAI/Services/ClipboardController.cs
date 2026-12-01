@@ -45,7 +45,7 @@ internal sealed class ClipboardController : IDisposable
             }
 
             _form?.Hide();
-            SetForegroundWindow(_target);
+            ForegroundHelper.Force(_target);
             await Task.Delay(150);
             await ClipboardService.PasteKeepAsync(item.Kind == ClipKind.Text ? item.Text : null, image);
             image?.Dispose();
@@ -64,7 +64,7 @@ internal sealed class ClipboardController : IDisposable
         {
             var text = TemplateExpander.Expand(template.Text, DateTime.Now);
             _form?.Hide();
-            SetForegroundWindow(_target);
+            ForegroundHelper.Force(_target);
             await Task.Delay(150);
             await ClipboardService.PasteKeepAsync(text, null);
         }

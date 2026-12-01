@@ -3,6 +3,7 @@ using PuntoAI.Core.Diff;
 using PuntoAI.Core.Spelling;
 using PuntoAI.Core.Settings;
 using PuntoAI.Input;
+using PuntoAI.Native;
 using PuntoAI.UI;
 using static PuntoAI.Native.NativeMethods;
 
@@ -92,7 +93,7 @@ internal sealed class CorrectionController
             var answer = dlg.ShowDialog();
             if (answer != DialogResult.OK || dlg.ResultText == null) return;
 
-            SetForegroundWindow(target);
+            ForegroundHelper.Force(target);
             await Task.Delay(150);
             await ClipboardService.PasteAsync(dlg.ResultText);
             selectedByUs = false;
@@ -108,7 +109,7 @@ internal sealed class CorrectionController
             if (selectedByUs)
             {
                 // Отмена: убираем выделение, которое поставили мы (стрелка вправо — курсор остаётся на месте).
-                try { SetForegroundWindow(target); await Task.Delay(80); TextInjector.Key(VK_RIGHT); } catch { /* ignore */ }
+                try { ForegroundHelper.Force(target); await Task.Delay(80); TextInjector.Key(VK_RIGHT); } catch { /* ignore */ }
             }
             _busy = false;
         }

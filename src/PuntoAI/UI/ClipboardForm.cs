@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using PuntoAI.Core.Clipboard;
 using PuntoAI.Core.Input;
+using PuntoAI.Native;
 using PuntoAI.Services;
 
 namespace PuntoAI.UI;
@@ -60,7 +61,7 @@ internal sealed class ClipboardForm : Form
 
         _tplSaveTimer.Tick += (_, _) => { _tplSaveTimer.Stop(); ClipStore.SaveTemplates(_templates); };
         _monitor.Changed += () => { if (Visible && IsHandleCreated) BeginInvoke(new Action(RefreshHistory)); };
-        _tabs.SelectedIndexChanged += (_, _) => { if (_tabs.SelectedTab == _tplTab) _tplList.Focus(); else _search.Focus(); };
+        _tabs.SelectedIndexChanged += (_, _) => { if (_tabs.SelectedTab == _tplTab) _tplList.Focus(); else _list.Focus(); };
     }
 
     public void ShowAndFocus()
@@ -71,9 +72,15 @@ internal sealed class ClipboardForm : Form
         WindowState = FormWindowState.Normal;
         Activate();
         BringToFront();
+        ForegroundHelper.Force(Handle);
         _tabs.SelectedTab = _histTab;
         _search.Clear();
-        _search.Focus();
+        // Фокус сразу на содержимом: Ctrl+C забирает выбранное, Enter вставляет, ↑↓ — навигация.
+        BeginInvoke(new Action(() =>
+        {
+            if (_list.Items.Count > 0 && _list.SelectedItems.Count == 0) _list.Items[0].Selected = true;
+            _list.Focus();
+        }));
     }
 
     public void ForceClose()
@@ -112,7 +119,7 @@ internal sealed class ClipboardForm : Form
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(4, 6, 4, 0) };
         buttons.Controls.Add(MakeButton("Вставить (Enter)", () => PasteSelected()));
-        buttons.Controls.Add(MakeButton("Копировать", CopySelected));
+        buttons.Controls.Add(MakeButton("Копировать (Ctrl+C)", CopyAndHide));
         buttons.Controls.Add(MakeButton("В шаблоны", AddSelectedToTemplates));
         buttons.Controls.Add(MakeButton("Закрепить / открепить", TogglePinSelected));
         buttons.Controls.Add(MakeButton("Удалить (Del)", DeleteSelected));
@@ -124,6 +131,15 @@ internal sealed class ClipboardForm : Form
         _search.TextChanged += (_, _) => RefreshHistory();
         _list.SelectedIndexChanged += (_, _) => ShowPreview();
         _list.DoubleClick += (_, _) => PasteSelected();
+        _list.KeyPress += (_, e) =>
+        {
+            // Печать прямо в списке уходит в поиск.
+            if (char.IsControl(e.KeyChar)) return;
+            e.Handled = true;
+            _search.Focus();
+            _search.Text += e.KeyChar;
+            _search.SelectionStart = _search.TextLength;
+        };
     }
 
     private static Button MakeButton(string text, Action onClick)
@@ -216,17 +232,29 @@ internal sealed class ClipboardForm : Form
         if (it != null) PasteItemRequested?.Invoke(it);
     }
 
-    private void CopySelected()
+    /// <summary>Ctrl+C: кладёт выбранное (запись истории или шаблон) в буфер обмена и закрывает окно — без вставки.</summary>
+    private void CopyAndHide()
     {
-        var it = SelectedItems().FirstOrDefault();
-        if (it == null) return;
-        if (it.Kind == ClipKind.Text) ClipboardService.SetClipboard(it.Text, null);
-        else if (it.ImageFile != null)
+        if (_tabs.SelectedTab == _tplTab)
         {
-            using var img = ClipStore.LoadImage(it.ImageFile);
-            if (img != null) ClipboardService.SetClipboard(null, img);
+            var t = SelectedTemplate();
+            if (t == null) return;
+            ClipboardService.SetClipboard(TemplateExpander.Expand(t.Text, DateTime.Now), null);
         }
-        _monitor.Promote(it);
+        else
+        {
+            var it = SelectedItems().FirstOrDefault();
+            if (it == null) return;
+            if (it.Kind == ClipKind.Text) ClipboardService.SetClipboard(it.Text, null);
+            else if (it.ImageFile != null)
+            {
+                using var img = ClipStore.LoadImage(it.ImageFile);
+                if (img == null) return;
+                ClipboardService.SetClipboard(null, img);
+            }
+            _monitor.Promote(it);
+        }
+        Close(); // Close() здесь только прячет окно
     }
 
     private void AddSelectedToTemplates()
@@ -277,6 +305,7 @@ internal sealed class ClipboardForm : Form
         leftButtons.Controls.Add(MakeButton("↑", () => MoveTemplate(-1)));
         leftButtons.Controls.Add(MakeButton("↓", () => MoveTemplate(1)));
         leftButtons.Controls.Add(MakeButton("Вставить (Enter)", PasteSelectedTemplate));
+        leftButtons.Controls.Add(MakeButton("Копировать (Ctrl+C)", CopyAndHide));
         left.Controls.Add(_tplList);
         left.Controls.Add(leftButtons);
 
@@ -423,6 +452,15 @@ internal sealed class ClipboardForm : Form
     {
         if (keyData == Keys.Escape) { Close(); return true; }                         // Close() у нас только прячет окно
         if (keyData == (Keys.Control | Keys.F)) { _tabs.SelectedTab = _histTab; _search.Focus(); _search.SelectAll(); return true; }
+
+        // Ctrl+C: если в поле ввода выделен фрагмент — обычное копирование, иначе забираем выбранную запись и закрываем окно.
+        if (keyData == (Keys.Control | Keys.C))
+        {
+            bool editingEditor = IsEditingText() && ActiveControl != _search;
+            bool hasSelection = ActiveControl is TextBoxBase tb && tb.SelectionLength > 0;
+            if (!editingEditor && !hasSelection) { CopyAndHide(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
 
         // Горячие клавиши шаблонов работают, пока окно активно и вы не набираете текст в полях ввода.
         if (!IsEditingText())
