@@ -67,6 +67,21 @@ public class HotkeyGestureTests
         Assert.Equal(shift, g.Shift);
     }
 
+    [Theory]
+    [InlineData("Ctrl+`", 0xC0, false)]
+    [InlineData("Ctrl+~", 0xC0, false)]
+    [InlineData("Ctrl+Shift+`", 0xC0, true)]
+    [InlineData("Ctrl+Oemtilde", 0xC0, false)]
+    [InlineData("Alt+/", 0xBF, false)]
+    public void Parses_PunctuationKeys(string text, int vk, bool shift)
+    {
+        Assert.True(HotkeyGesture.TryParse(text, out var g));
+        Assert.Equal(vk, g.Vk);
+        Assert.Equal(shift, g.Shift);
+        Assert.True(HotkeyGesture.TryParse(g.ToString(), out var again));   // ToString() должен разбираться обратно
+        Assert.Equal(g, again);
+    }
+
     [Theory] [InlineData("")] [InlineData("Ctrl+")] [InlineData("Ctrl+Foo")] [InlineData("G+H")]
     public void Rejects_Garbage(string text) => Assert.False(HotkeyGesture.TryParse(text, out _));
 }

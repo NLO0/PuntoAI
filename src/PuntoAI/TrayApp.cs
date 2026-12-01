@@ -33,7 +33,7 @@ internal sealed class TrayApp : ApplicationContext
         _controller = new CorrectionController(() => _settings, Notify, OpenSettings);
         _search = new SearchService(() => _settings, Notify);
         _clipMonitor = new ClipboardMonitor(() => _settings);
-        _clip = new ClipboardController(_clipMonitor, Notify);
+        _clip = new ClipboardController(_clipMonitor, () => _settings, Notify);
         _textTools = new TextToolsController(Notify);
 
         _autoItem = new ToolStripMenuItem("Автопереключение раскладки") { CheckOnClick = true, Checked = _settings.EnableLayoutSwitcher };

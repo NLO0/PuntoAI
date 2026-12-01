@@ -39,6 +39,17 @@ internal sealed class HotkeyBox : TextBox
             Keys.Scroll => "ScrollLock",
             Keys.Return => "Enter",
             Keys.Back => "Backspace",
+            Keys.Oemtilde => "`",
+            Keys.OemMinus => "-",
+            Keys.Oemplus => "=",
+            Keys.OemOpenBrackets => "[",
+            Keys.OemCloseBrackets => "]",
+            Keys.OemPipe => "\\",
+            Keys.OemSemicolon => ";",
+            Keys.OemQuotes => "'",
+            Keys.Oemcomma => ",",
+            Keys.OemPeriod => ".",
+            Keys.OemQuestion => "/",
             _ => k.ToString(),
         };
     }

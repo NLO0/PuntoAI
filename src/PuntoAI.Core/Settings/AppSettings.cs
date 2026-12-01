@@ -28,8 +28,10 @@ public sealed class AppSettings
 
     // --- Буфер обмена и шаблоны ---
     public bool ClipboardEnabled { get; set; } = true;
-    public string HotkeyClipboard { get; set; } = "Ctrl+Alt+V";
+    public string HotkeyClipboard { get; set; } = "Ctrl+`";
     public int ClipboardHistoryLimit { get; set; } = 500;
+    /// <summary>При вставке/копировании нескольких записей: от старой к новой (порядок копирования). Иначе — как в списке (новые сверху).</summary>
+    public bool ClipboardMultiOldestFirst { get; set; } = true;
     public bool ClipboardSaveImages { get; set; } = true;
     /// <summary>Хранить историю на диске (в зашифрованном виде, DPAPI). Иначе история живёт только до выхода из программы.</summary>
     public bool ClipboardPersist { get; set; } = true;

@@ -15,6 +15,9 @@ internal sealed class ClipboardForm : Form
     private static readonly string[] ReservedHotkeys = { "Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+F" };
 
     private readonly ClipboardMonitor _monitor;
+    private readonly Func<bool> _oldestFirst;
+    private readonly Label _selInfo = new() { AutoSize = true, Margin = new Padding(12, 8, 0, 0), ForeColor = SystemColors.GrayText };
+    private bool _bulkSelect;
     private readonly List<ClipTemplate> _templates;
     private bool _forceClose;
     private bool _loadingTemplate;
@@ -37,11 +40,13 @@ internal sealed class ClipboardForm : Form
     private readonly System.Windows.Forms.Timer _tplSaveTimer = new() { Interval = 1000 };
 
     public event Action<ClipItem>? PasteItemRequested;
+    public event Action<string>? PasteTextRequested;
     public event Action<ClipTemplate>? PasteTemplateRequested;
 
-    public ClipboardForm(ClipboardMonitor monitor, List<ClipTemplate> templates)
+    public ClipboardForm(ClipboardMonitor monitor, List<ClipTemplate> templates, Func<bool> oldestFirst)
     {
         _monitor = monitor;
+        _oldestFirst = oldestFirst;
         _templates = templates;
 
         Text = "PuntoAI — буфер обмена и шаблоны";
@@ -124,12 +129,13 @@ internal sealed class ClipboardForm : Form
         buttons.Controls.Add(MakeButton("Закрепить / открепить", TogglePinSelected));
         buttons.Controls.Add(MakeButton("Удалить (Del)", DeleteSelected));
         buttons.Controls.Add(MakeButton("Очистить…", ClearHistory));
+        buttons.Controls.Add(_selInfo);
 
         _histTab.Controls.Add(split);
         _histTab.Controls.Add(buttons);
 
         _search.TextChanged += (_, _) => RefreshHistory();
-        _list.SelectedIndexChanged += (_, _) => ShowPreview();
+        _list.SelectedIndexChanged += (_, _) => { if (!_bulkSelect) ShowPreview(); };
         _list.DoubleClick += (_, _) => PasteSelected();
         _list.KeyPress += (_, e) =>
         {
@@ -196,14 +202,28 @@ internal sealed class ClipboardForm : Form
         return _monitor.History.Items.Where(i => ids.Contains(i.Id)).ToList();
     }
 
+    /// <summary>
+    /// Склеивает текстовые записи выделения: каждая с новой строки. Порядок — от старой к новой или как в списке
+    /// (настройка). Изображения пропускаются.
+    /// </summary>
+    private string? ComposeText(List<ClipItem> items, out int skippedImages)
+    {
+        skippedImages = items.Count(i => i.Kind != ClipKind.Text);
+        var texts = items.Where(i => i.Kind == ClipKind.Text).Select(i => i.Text).ToList(); // порядок списка: новые сверху
+        if (texts.Count == 0) return null;
+        if (_oldestFirst()) texts.Reverse();
+        return string.Join("\r\n", texts.Select(t => t.TrimEnd('\r', '\n')));
+    }
+
     private void ShowPreview()
     {
         var old = _previewImage.Image;
         _previewImage.Image = null;
         old?.Dispose();
 
-        var it = SelectedItems().FirstOrDefault();
-        if (it == null)
+        var items = SelectedItems();
+        _selInfo.Text = "";
+        if (items.Count == 0)
         {
             _previewText.Text = "";
             _previewText.Visible = true;
@@ -211,6 +231,19 @@ internal sealed class ClipboardForm : Form
             return;
         }
 
+        if (items.Count > 1)
+        {
+            // Предпросмотр того, что будет вставлено/скопировано.
+            var composed = ComposeText(items, out int skipped) ?? "";
+            _selInfo.Text = $"Выбрано: {items.Count}" + (skipped > 0 ? $" (изображения пропускаются: {skipped})" : "");
+            var preview = composed.Length > 20000 ? composed[..20000] + "…" : composed;
+            _previewText.Text = preview.Replace("\r\n", "\n").Replace("\n", "\r\n");
+            _previewText.Visible = true;
+            _previewImage.Visible = false;
+            return;
+        }
+
+        var it = items[0];
         if (it.Kind == ClipKind.Image)
         {
             _previewImage.Image = it.ImageFile != null ? ClipStore.LoadImage(it.ImageFile) : null;
@@ -228,8 +261,18 @@ internal sealed class ClipboardForm : Form
 
     private void PasteSelected()
     {
-        var it = SelectedItems().FirstOrDefault() ?? (_list.Items.Count > 0 ? _monitor.History.Items.FirstOrDefault(i => i.Id == (string)_list.Items[0].Tag!) : null);
-        if (it != null) PasteItemRequested?.Invoke(it);
+        var items = SelectedItems();
+        if (items.Count == 0 && _list.Items.Count > 0)
+        {
+            var first = _monitor.History.Items.FirstOrDefault(i => i.Id == (string)_list.Items[0].Tag!);
+            if (first != null) items.Add(first);
+        }
+        if (items.Count == 0) return;
+
+        if (items.Count == 1) { PasteItemRequested?.Invoke(items[0]); return; }
+
+        var composed = ComposeText(items, out _);
+        if (composed != null) PasteTextRequested?.Invoke(composed);
     }
 
     /// <summary>Ctrl+C: кладёт выбранное (запись истории или шаблон) в буфер обмена и закрывает окно — без вставки.</summary>
@@ -243,7 +286,16 @@ internal sealed class ClipboardForm : Form
         }
         else
         {
-            var it = SelectedItems().FirstOrDefault();
+            var selected = SelectedItems();
+            if (selected.Count > 1)
+            {
+                var composed = ComposeText(selected, out _);
+                if (composed == null) return;
+                ClipboardService.SetClipboard(composed, null);
+                Close();
+                return;
+            }
+            var it = selected.FirstOrDefault();
             if (it == null) return;
             if (it.Kind == ClipKind.Text) ClipboardService.SetClipboard(it.Text, null);
             else if (it.ImageFile != null)
@@ -452,6 +504,18 @@ internal sealed class ClipboardForm : Form
     {
         if (keyData == Keys.Escape) { Close(); return true; }                         // Close() у нас только прячет окно
         if (keyData == (Keys.Control | Keys.F)) { _tabs.SelectedTab = _histTab; _search.Focus(); _search.SelectAll(); return true; }
+
+        // Ctrl+A в списке истории — выделить все записи.
+        if (keyData == (Keys.Control | Keys.A) && ActiveControl == _list)
+        {
+            _bulkSelect = true;
+            _list.BeginUpdate();
+            foreach (ListViewItem i in _list.Items) i.Selected = true;
+            _list.EndUpdate();
+            _bulkSelect = false;
+            ShowPreview();
+            return true;
+        }
 
         // Ctrl+C: если в поле ввода выделен фрагмент — обычное копирование, иначе забираем выбранную запись и закрываем окно.
         if (keyData == (Keys.Control | Keys.C))

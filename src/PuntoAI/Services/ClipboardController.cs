@@ -1,4 +1,5 @@
 using PuntoAI.Core.Clipboard;
+using PuntoAI.Core.Settings;
 using PuntoAI.Native;
 using PuntoAI.UI;
 using static PuntoAI.Native.NativeMethods;
@@ -14,9 +15,12 @@ internal sealed class ClipboardController : IDisposable
     private ClipboardForm? _form;
     private IntPtr _target;
 
-    public ClipboardController(ClipboardMonitor monitor, Action<string, bool> notify)
+    private readonly Func<AppSettings> _settings;
+
+    public ClipboardController(ClipboardMonitor monitor, Func<AppSettings> settings, Action<string, bool> notify)
     {
         _monitor = monitor;
+        _settings = settings;
         _notify = notify;
     }
 
@@ -26,8 +30,9 @@ internal sealed class ClipboardController : IDisposable
 
         if (_form == null || _form.IsDisposed)
         {
-            _form = new ClipboardForm(_monitor, _templates);
+            _form = new ClipboardForm(_monitor, _templates, () => _settings().ClipboardMultiOldestFirst);
             _form.PasteItemRequested += item => _ = PasteItemAsync(item);
+            _form.PasteTextRequested += text => _ = PasteTextAsync(text);
             _form.PasteTemplateRequested += tpl => _ = PasteTemplateAsync(tpl);
         }
         _form.ShowAndFocus();
@@ -54,6 +59,23 @@ internal sealed class ClipboardController : IDisposable
         catch (Exception ex)
         {
             Log.Error("clip-paste", ex);
+            _notify("Не удалось вставить: " + ex.Message, true);
+        }
+    }
+
+    /// <summary>Вставка нескольких записей истории, склеенных построчно.</summary>
+    private async Task PasteTextAsync(string text)
+    {
+        try
+        {
+            _form?.Hide();
+            ForegroundHelper.Force(_target);
+            await Task.Delay(150);
+            await ClipboardService.PasteKeepAsync(text, null);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("clip-paste-multi", ex);
             _notify("Не удалось вставить: " + ex.Message, true);
         }
     }

@@ -19,6 +19,7 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox _fixStuck = new() { Text = "Исправлять набор при залипшем CapsLock («pРИВЕТ» → «Привет») и выключать его", AutoSize = true };
     private readonly CheckBox _clipEnabled = new() { Text = "Вести историю буфера обмена", AutoSize = true };
     private readonly CheckBox _clipPersist = new() { Text = "Сохранять историю на диск (в зашифрованном виде)", AutoSize = true };
+    private readonly CheckBox _clipOldestFirst = new() { Text = "Несколько записей вставлять от старой к новой (порядок копирования)", AutoSize = true };
     private readonly CheckBox _clipImages = new() { Text = "Сохранять в истории изображения", AutoSize = true };
     private readonly NumericUpDown _clipLimit = new() { Minimum = 20, Maximum = 5000, Increment = 50 };
     private readonly CheckBox _race = new() { Text = "Спрашивать несколько моделей одновременно (быстрее ответ)", AutoSize = true };
@@ -100,6 +101,7 @@ internal sealed class SettingsForm : Form
         Wide(_clipEnabled);
         Wide(_clipPersist);
         Wide(_clipImages);
+        Wide(_clipOldestFirst);
         Row("Размер истории, элементов", _clipLimit);
 
         Section("AI-коррекция");
@@ -166,6 +168,7 @@ internal sealed class SettingsForm : Form
         _clipEnabled.Checked = s.ClipboardEnabled;
         _clipPersist.Checked = s.ClipboardPersist;
         _clipImages.Checked = s.ClipboardSaveImages;
+        _clipOldestFirst.Checked = s.ClipboardMultiOldestFirst;
         _clipLimit.Value = Math.Clamp(s.ClipboardHistoryLimit, 20, 5000);
         _provider.SelectedItem = ProviderPresets.Find(s.Provider)?.Name ?? ProviderPresets.CustomName;
         _baseUrl.Text = s.BaseUrl;
@@ -224,6 +227,7 @@ internal sealed class SettingsForm : Form
         s.ClipboardEnabled = _clipEnabled.Checked;
         s.ClipboardPersist = _clipPersist.Checked;
         s.ClipboardSaveImages = _clipImages.Checked;
+        s.ClipboardMultiOldestFirst = _clipOldestFirst.Checked;
         s.ClipboardHistoryLimit = (int)_clipLimit.Value;
         s.Provider = _provider.SelectedItem as string ?? ProviderPresets.CustomName;
         s.BaseUrl = _baseUrl.Text.Trim();
