@@ -20,12 +20,15 @@ internal sealed class ConfirmForm : Form
 
     public string? ResultText { get; private set; }
 
-    public ConfirmForm(string original, List<DiffPart> parts, string info, double changeRatio)
+    public ConfirmForm(string original, List<DiffPart> parts, string info, double changeRatio, bool[]? initialAccepted = null)
     {
         _parts = parts;
         for (int i = 0; i < parts.Count; i++)
             if (parts[i].Kind == DiffKind.Change) _changeIndexes.Add(i);
-        _accepted = Enumerable.Repeat(true, _changeIndexes.Count).ToArray();
+        _accepted = initialAccepted is { } ia && ia.Length == _changeIndexes.Count
+            ? (bool[])ia.Clone()
+            : Enumerable.Repeat(true, _changeIndexes.Count).ToArray();
+        int flagged = _accepted.Count(a => !a);
 
         Text = "PuntoAI — проверка текста";
         Font = new Font("Segoe UI", 10f);
@@ -43,6 +46,7 @@ internal sealed class ConfirmForm : Form
             Height = warn ? 52 : 30,
             Padding = new Padding(8, 6, 8, 0),
             Text = info + $"  •  правок: {_changeIndexes.Count}" +
+                   (flagged > 0 ? $"\n⚠ Не отмечено правок, требующих проверки: {flagged}. Отметьте те, с которыми согласны." : "") +
                    (warn ? "\n⚠ Модель изменила много текста — проверьте правки внимательно." : ""),
             ForeColor = warn ? Color.DarkOrange : SystemColors.GrayText,
         };
@@ -69,7 +73,8 @@ internal sealed class ConfirmForm : Form
         bottom.Controls.Add(_list);
         bottom.Controls.Add(buttons);
 
-        foreach (var i in _changeIndexes) _list.Items.Add(Describe(_parts[i]), true);
+        for (int k = 0; k < _changeIndexes.Count; k++)
+            _list.Items.Add((_accepted[k] ? "" : "⚠ ") + Describe(_parts[_changeIndexes[k]]), _accepted[k]);
 
         Controls.Add(grid);
         Controls.Add(bottom);

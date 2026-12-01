@@ -30,7 +30,7 @@ internal sealed class ClipboardController : IDisposable
 
         if (_form == null || _form.IsDisposed)
         {
-            _form = new ClipboardForm(_monitor, _templates, () => _settings().ClipboardMultiOldestFirst);
+            _form = new ClipboardForm(_monitor, _templates, () => _settings().ClipboardNewestAtBottom);
             _form.PasteItemRequested += item => _ = PasteItemAsync(item);
             _form.PasteTextRequested += text => _ = PasteTextAsync(text);
             _form.PasteTemplateRequested += tpl => _ = PasteTemplateAsync(tpl);

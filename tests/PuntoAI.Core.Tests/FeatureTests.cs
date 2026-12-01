@@ -128,3 +128,31 @@ public class ClipHistoryTests
         Assert.Equal("01.02.2026 | 09:05 | 01.02.2026 09:05",
             TemplateExpander.Expand("{date} | {time} | {datetime}", new DateTime(2026, 2, 1, 9, 5, 0)));
 }
+
+public class ChangeGuardTests
+{
+    private static bool Safe(string o, string n) =>
+        PuntoAI.Core.Spelling.ChangeGuard.IsSafe(new PuntoAI.Core.Diff.DiffPart(PuntoAI.Core.Diff.DiffKind.Change, o, n));
+
+    [Theory]
+    [InlineData("", ",")]
+    [InlineData("", "?")]
+    [InlineData("как", "как,")]
+    [InlineData("привет", "Привет")]
+    [InlineData("превет", "привет")]
+    [InlineData("течении", "течение")]
+    [InlineData("еще", "ещё")]
+    public void SafeChanges(string o, string n) => Assert.True(Safe(o, n));
+
+    [Theory]
+    [InlineData("быстрый", "скорый")]     // подмена слова
+    [InlineData("он", "она")]             // короткое настоящее слово
+    [InlineData("кот", "кит")]
+    [InlineData("привет", "hello")]       // перевод
+    [InlineData("", "очень")]             // добавлено слово
+    [InlineData("очень", "")]             // удалено слово
+    [InlineData("тоесть", "то есть")]     // слово разделено
+    [InlineData("2024", "2025")]          // цифры
+    [InlineData("превет", "приветик")]    // неизвестное/слишком далёкое слово
+    public void RiskyChanges(string o, string n) => Assert.False(Safe(o, n));
+}

@@ -15,7 +15,7 @@ internal sealed class ClipboardForm : Form
     private static readonly string[] ReservedHotkeys = { "Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+F" };
 
     private readonly ClipboardMonitor _monitor;
-    private readonly Func<bool> _oldestFirst;
+    private readonly Func<bool> _newestAtBottom;
     private readonly Label _selInfo = new() { AutoSize = true, Margin = new Padding(12, 8, 0, 0), ForeColor = SystemColors.GrayText };
     private bool _bulkSelect;
     private readonly List<ClipTemplate> _templates;
@@ -43,10 +43,10 @@ internal sealed class ClipboardForm : Form
     public event Action<string>? PasteTextRequested;
     public event Action<ClipTemplate>? PasteTemplateRequested;
 
-    public ClipboardForm(ClipboardMonitor monitor, List<ClipTemplate> templates, Func<bool> oldestFirst)
+    public ClipboardForm(ClipboardMonitor monitor, List<ClipTemplate> templates, Func<bool> newestAtBottom)
     {
         _monitor = monitor;
-        _oldestFirst = oldestFirst;
+        _newestAtBottom = newestAtBottom;
         _templates = templates;
 
         Text = "PuntoAI — буфер обмена и шаблоны";
@@ -71,6 +71,7 @@ internal sealed class ClipboardForm : Form
 
     public void ShowAndFocus()
     {
+        _list.SelectedItems.Clear();
         RefreshHistory();
         RefreshTemplates(selectId: null);
         Show();
@@ -83,8 +84,8 @@ internal sealed class ClipboardForm : Form
         // Фокус сразу на содержимом: Ctrl+C забирает выбранное, Enter вставляет, ↑↓ — навигация.
         BeginInvoke(new Action(() =>
         {
-            if (_list.Items.Count > 0 && _list.SelectedItems.Count == 0) _list.Items[0].Selected = true;
             _list.Focus();
+            if (_list.SelectedItems.Count > 0) _list.EnsureVisible(_list.SelectedItems[0].Index);
         }));
     }
 
@@ -162,7 +163,8 @@ internal sealed class ClipboardForm : Form
 
         _list.BeginUpdate();
         _list.Items.Clear();
-        foreach (var it in _monitor.History.Items)
+        IEnumerable<ClipItem> ordered = _newestAtBottom() ? _monitor.History.Items.AsEnumerable().Reverse() : _monitor.History.Items;
+        foreach (var it in ordered)
         {
             if (q.Length > 0 && !Matches(it, q)) continue;
             var lvi = new ListViewItem(Describe(it)) { Tag = it.Id };
@@ -173,8 +175,18 @@ internal sealed class ClipboardForm : Form
         }
         _list.EndUpdate();
 
-        if (_list.SelectedItems.Count == 0 && _list.Items.Count > 0) _list.Items[0].Selected = true;
+        if (_list.SelectedItems.Count == 0) SelectNewest();
         ShowPreview();
+    }
+
+    /// <summary>Выбирает самую новую запись (внизу или вверху — в зависимости от порядка) и прокручивает к ней.</summary>
+    private void SelectNewest()
+    {
+        if (_list.Items.Count == 0) return;
+        int idx = _newestAtBottom() ? _list.Items.Count - 1 : 0;
+        _list.Items[idx].Selected = true;
+        _list.Items[idx].Focused = true;
+        _list.EnsureVisible(idx);
     }
 
     private static bool Matches(ClipItem it, string q) =>
@@ -196,22 +208,27 @@ internal sealed class ClipboardForm : Form
         return local.Date == DateTime.Today ? local.ToString("HH:mm:ss") : local.ToString("dd.MM HH:mm");
     }
 
+    /// <summary>Выбранные записи в том порядке, в котором они показаны в списке (сверху вниз).</summary>
     private List<ClipItem> SelectedItems()
     {
-        var ids = _list.SelectedItems.Cast<ListViewItem>().Select(i => (string)i.Tag!).ToHashSet();
-        return _monitor.History.Items.Where(i => ids.Contains(i.Id)).ToList();
+        var byId = _monitor.History.Items.ToDictionary(i => i.Id);
+        return _list.SelectedItems.Cast<ListViewItem>()
+            .OrderBy(l => l.Index)
+            .Select(l => byId.TryGetValue((string)l.Tag!, out var it) ? it : null)
+            .Where(i => i != null)
+            .Select(i => i!)
+            .ToList();
     }
 
     /// <summary>
-    /// Склеивает текстовые записи выделения: каждая с новой строки. Порядок — от старой к новой или как в списке
-    /// (настройка). Изображения пропускаются.
+    /// Склеивает текстовые записи выделения: каждая с новой строки, в порядке списка (сверху вниз).
+    /// Изображения пропускаются.
     /// </summary>
     private string? ComposeText(List<ClipItem> items, out int skippedImages)
     {
         skippedImages = items.Count(i => i.Kind != ClipKind.Text);
-        var texts = items.Where(i => i.Kind == ClipKind.Text).Select(i => i.Text).ToList(); // порядок списка: новые сверху
+        var texts = items.Where(i => i.Kind == ClipKind.Text).Select(i => i.Text).ToList();
         if (texts.Count == 0) return null;
-        if (_oldestFirst()) texts.Reverse();
         return string.Join("\r\n", texts.Select(t => t.TrimEnd('\r', '\n')));
     }
 
@@ -264,7 +281,8 @@ internal sealed class ClipboardForm : Form
         var items = SelectedItems();
         if (items.Count == 0 && _list.Items.Count > 0)
         {
-            var first = _monitor.History.Items.FirstOrDefault(i => i.Id == (string)_list.Items[0].Tag!);
+            int idx = _newestAtBottom() ? _list.Items.Count - 1 : 0;
+            var first = _monitor.History.Items.FirstOrDefault(i => i.Id == (string)_list.Items[idx].Tag!);
             if (first != null) items.Add(first);
         }
         if (items.Count == 0) return;

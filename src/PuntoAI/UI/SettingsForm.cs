@@ -19,9 +19,11 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox _fixStuck = new() { Text = "Исправлять набор при залипшем CapsLock («pРИВЕТ» → «Привет») и выключать его", AutoSize = true };
     private readonly CheckBox _clipEnabled = new() { Text = "Вести историю буфера обмена", AutoSize = true };
     private readonly CheckBox _clipPersist = new() { Text = "Сохранять историю на диск (в зашифрованном виде)", AutoSize = true };
-    private readonly CheckBox _clipOldestFirst = new() { Text = "Несколько записей вставлять от старой к новой (порядок копирования)", AutoSize = true };
+    private readonly CheckBox _clipNewestBottom = new() { Text = "В истории новые записи внизу, старые вверху", AutoSize = true };
     private readonly CheckBox _clipImages = new() { Text = "Сохранять в истории изображения", AutoSize = true };
     private readonly NumericUpDown _clipLimit = new() { Minimum = 20, Maximum = 5000, Increment = 50 };
+    private readonly CheckBox _hybrid = new() { Text = "Сначала исправлять опечатки по словарю (офлайн), затем отправлять в модель", AutoSize = true };
+    private readonly CheckBox _guard = new() { Text = "Не отмечать рискованные правки модели (подмена слов, добавление/удаление слов)", AutoSize = true };
     private readonly CheckBox _race = new() { Text = "Спрашивать несколько моделей одновременно (быстрее ответ)", AutoSize = true };
     private readonly ComboBox _provider = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox _baseUrl = new(), _model = new(), _fallback = new(), _proxy = new();
@@ -101,7 +103,7 @@ internal sealed class SettingsForm : Form
         Wide(_clipEnabled);
         Wide(_clipPersist);
         Wide(_clipImages);
-        Wide(_clipOldestFirst);
+        Wide(_clipNewestBottom);
         Row("Размер истории, элементов", _clipLimit);
 
         Section("AI-коррекция");
@@ -113,6 +115,8 @@ internal sealed class SettingsForm : Form
         Row("Модель", _model);
         Row("Запасные модели (через запятую)", _fallback);
         Wide(_race);
+        Wide(_hybrid);
+        Wide(_guard);
         Row("Режим исправлений", _mode);
         Row("Если ничего не выделено", _noSel);
         Row("Макс. длина текста, символов", _maxChars);
@@ -160,6 +164,8 @@ internal sealed class SettingsForm : Form
         _hkGoogle.Text = s.HotkeySearchGoogle;
         _rctrl.Checked = s.SwitchLayoutByRightCtrl;
         _race.Checked = s.RaceModels;
+        _hybrid.Checked = s.HybridOfflineFirst;
+        _guard.Checked = s.GuardRiskyChanges;
         _hkOffline.Text = s.HotkeyOfflineCheck;
         _hkTools.Text = s.HotkeyTextTools;
         _hkClip.Text = s.HotkeyClipboard;
@@ -168,7 +174,7 @@ internal sealed class SettingsForm : Form
         _clipEnabled.Checked = s.ClipboardEnabled;
         _clipPersist.Checked = s.ClipboardPersist;
         _clipImages.Checked = s.ClipboardSaveImages;
-        _clipOldestFirst.Checked = s.ClipboardMultiOldestFirst;
+        _clipNewestBottom.Checked = s.ClipboardNewestAtBottom;
         _clipLimit.Value = Math.Clamp(s.ClipboardHistoryLimit, 20, 5000);
         _provider.SelectedItem = ProviderPresets.Find(s.Provider)?.Name ?? ProviderPresets.CustomName;
         _baseUrl.Text = s.BaseUrl;
@@ -219,6 +225,8 @@ internal sealed class SettingsForm : Form
         s.HotkeySearchGoogle = _hkGoogle.Text.Trim();
         s.SwitchLayoutByRightCtrl = _rctrl.Checked;
         s.RaceModels = _race.Checked;
+        s.HybridOfflineFirst = _hybrid.Checked;
+        s.GuardRiskyChanges = _guard.Checked;
         s.HotkeyOfflineCheck = _hkOffline.Text.Trim();
         s.HotkeyTextTools = _hkTools.Text.Trim();
         s.HotkeyClipboard = _hkClip.Text.Trim();
@@ -227,7 +235,7 @@ internal sealed class SettingsForm : Form
         s.ClipboardEnabled = _clipEnabled.Checked;
         s.ClipboardPersist = _clipPersist.Checked;
         s.ClipboardSaveImages = _clipImages.Checked;
-        s.ClipboardMultiOldestFirst = _clipOldestFirst.Checked;
+        s.ClipboardNewestAtBottom = _clipNewestBottom.Checked;
         s.ClipboardHistoryLimit = (int)_clipLimit.Value;
         s.Provider = _provider.SelectedItem as string ?? ProviderPresets.CustomName;
         s.BaseUrl = _baseUrl.Text.Trim();

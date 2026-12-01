@@ -30,8 +30,8 @@ public sealed class AppSettings
     public bool ClipboardEnabled { get; set; } = true;
     public string HotkeyClipboard { get; set; } = "Ctrl+`";
     public int ClipboardHistoryLimit { get; set; } = 500;
-    /// <summary>При вставке/копировании нескольких записей: от старой к новой (порядок копирования). Иначе — как в списке (новые сверху).</summary>
-    public bool ClipboardMultiOldestFirst { get; set; } = true;
+    /// <summary>В окне истории новые записи внизу списка, старые вверху (как в чате). Несколько записей склеиваются в порядке списка.</summary>
+    public bool ClipboardNewestAtBottom { get; set; } = true;
     public bool ClipboardSaveImages { get; set; } = true;
     /// <summary>Хранить историю на диске (в зашифрованном виде, DPAPI). Иначе история живёт только до выхода из программы.</summary>
     public bool ClipboardPersist { get; set; } = true;
@@ -65,6 +65,10 @@ public sealed class AppSettings
     public bool RaceModels { get; set; } = true;
     /// <summary>Для OpenRouter отключать «рассуждения» модели (быстрее).</summary>
     public bool DisableReasoning { get; set; } = true;
+    /// <summary>Перед отправкой в модель исправить очевидные опечатки по словарю — моделям (особенно маленьким) остаётся меньше работы.</summary>
+    public bool HybridOfflineFirst { get; set; } = true;
+    /// <summary>Рискованные правки модели (подмена слов, добавление/удаление слов, смена языка) в окне подтверждения не отмечаются.</summary>
+    public bool GuardRiskyChanges { get; set; } = true;
     /// <summary>Ключ, зашифрованный DPAPI (base64). Открытым текстом на диск не пишется.</summary>
     public string ApiKeyProtected { get; set; } = "";
     public double Temperature { get; set; }

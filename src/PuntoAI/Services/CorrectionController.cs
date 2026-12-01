@@ -1,5 +1,6 @@
 using PuntoAI.Core.Ai;
 using PuntoAI.Core.Diff;
+using PuntoAI.Core.Layout;
 using PuntoAI.Core.Spelling;
 using PuntoAI.Core.Settings;
 using PuntoAI.Input;
@@ -89,7 +90,15 @@ internal sealed class CorrectionController
                 return;
             }
 
-            using var dlg = new ConfirmForm(original, parts, $"Модель: {result.Model}", DiffEngine.ChangeRatio(parts));
+            // Для слабых моделей: рискованные правки показываем, но не отмечаем.
+            bool[]? initial = null;
+            if (!offline && s.GuardRiskyChanges)
+            {
+                var dict = WordDictionary.Default;
+                initial = parts.Where(p => p.Kind == DiffKind.Change).Select(p => ChangeGuard.IsSafe(p, dict)).ToArray();
+            }
+
+            using var dlg = new ConfirmForm(original, parts, $"Модель: {result.Model}", DiffEngine.ChangeRatio(parts), initial);
             var answer = dlg.ShowDialog();
             if (answer != DialogResult.OK || dlg.ResultText == null) return;
 
@@ -139,8 +148,17 @@ internal sealed class CorrectionController
     {
         try
         {
+            // Гибрид: очевидные опечатки исправляем офлайн (мгновенно), модели достаётся меньше работы.
+            string input = text;
+            if (s.HybridOfflineFirst)
+            {
+                string t0 = text;
+                input = await Task.Run(() => new SpellFixer().Fix(t0));
+            }
+
             using var client = new LlmClient(SettingsStore.ToLlmOptions(s));
-            return await client.CorrectAsync(text);
+            var res = await client.CorrectAsync(input);
+            return s.HybridOfflineFirst ? res with { Model = res.Model + " + словарь" } : res;
         }
         catch (LlmException ex)
         {
