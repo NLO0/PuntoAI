@@ -26,6 +26,9 @@ internal sealed class CorrectionController
         _openSettings = openSettings;
     }
 
+    /// <summary>После смены подключения результаты, подготовленные прежней моделью, не используем.</summary>
+    public void ClearCache() => _cache = null;
+
     private static bool IsConfigured(AppSettings s)
     {
         if (string.IsNullOrWhiteSpace(s.BaseUrl) || string.IsNullOrWhiteSpace(s.Model)) return false;

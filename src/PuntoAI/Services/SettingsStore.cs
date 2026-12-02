@@ -46,6 +46,13 @@ internal static class SettingsStore
 
     public static AppSettings Load(out bool existed)
     {
+        var s = LoadCore(out existed);
+        s.EnsureConnections();
+        return s;
+    }
+
+    private static AppSettings LoadCore(out bool existed)
+    {
         // Переезд со старого места (%AppData%\PuntoAI) — один раз.
         var legacy = Path.Combine(AppDataDir, "settings.json");
         if (!File.Exists(FilePath) && File.Exists(legacy) && !string.Equals(Dir, AppDataDir, StringComparison.OrdinalIgnoreCase))
@@ -75,12 +82,21 @@ internal static class SettingsStore
 
     // --- API-ключ: хранится только в зашифрованном виде (DPAPI, привязка к учётной записи Windows) ---
 
-    public static string GetApiKey(AppSettings s)
+    public static string GetApiKey(AppSettings s) => UnprotectKey(s.ApiKeyProtected);
+
+    public static void SetApiKey(AppSettings s, string key) => s.ApiKeyProtected = ProtectKey(key);
+
+    public static string ProtectKey(string key) =>
+        string.IsNullOrWhiteSpace(key)
+            ? ""
+            : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(key.Trim()), null, DataProtectionScope.CurrentUser));
+
+    public static string UnprotectKey(string protectedKey)
     {
-        if (string.IsNullOrEmpty(s.ApiKeyProtected)) return "";
+        if (string.IsNullOrEmpty(protectedKey)) return "";
         try
         {
-            var bytes = ProtectedData.Unprotect(Convert.FromBase64String(s.ApiKeyProtected), null, DataProtectionScope.CurrentUser);
+            var bytes = ProtectedData.Unprotect(Convert.FromBase64String(protectedKey), null, DataProtectionScope.CurrentUser);
             return Encoding.UTF8.GetString(bytes);
         }
         catch (Exception ex)
@@ -88,13 +104,6 @@ internal static class SettingsStore
             Log.Error("apikey-decrypt", ex);
             return "";
         }
-    }
-
-    public static void SetApiKey(AppSettings s, string key)
-    {
-        s.ApiKeyProtected = string.IsNullOrWhiteSpace(key)
-            ? ""
-            : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(key.Trim()), null, DataProtectionScope.CurrentUser));
     }
 
     public static LlmOptions ToLlmOptions(AppSettings s) => new()

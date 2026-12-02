@@ -33,7 +33,7 @@ internal sealed class InputProcessor : IDisposable
     private long _keys;
     private AppSettings _s = new();
     private WordDetector _detector = new();
-    private HotkeyGesture _hkAi, _hkLast, _hkSel, _hkToggle, _hkYandex, _hkGoogle, _hkOffline, _hkTools, _hkClip;
+    private HotkeyGesture _hkAi, _hkLast, _hkSel, _hkToggle, _hkYandex, _hkGoogle, _hkOffline, _hkTools, _hkClip, _hkNextConn;
     private PendingAuto? _pending;
     private bool _rctrlArmed;
 
@@ -44,6 +44,7 @@ internal sealed class InputProcessor : IDisposable
     public event Action? OfflineCheckRequested;
     public event Action? TextToolsRequested;
     public event Action? ClipboardWindowRequested;
+    public event Action? NextConnectionRequested;
 
     /// <summary>Нажатия, сделанные пользователем, пока шла автозамена предыдущего слова.</summary>
     private sealed class PendingAuto
@@ -75,6 +76,7 @@ internal sealed class InputProcessor : IDisposable
         HotkeyGesture.TryParse(s.HotkeyOfflineCheck, out _hkOffline);
         HotkeyGesture.TryParse(s.HotkeyTextTools, out _hkTools);
         HotkeyGesture.TryParse(s.HotkeyClipboard, out _hkClip);
+        HotkeyGesture.TryParse(s.HotkeyNextConnection, out _hkNextConn);
         if (!s.AutoCheckSentences)
         {
             _idle?.Stop();
@@ -134,6 +136,7 @@ internal sealed class InputProcessor : IDisposable
         if (TryHotkey(_hkOffline, k, () => OfflineCheckRequested?.Invoke())) return true;
         if (TryHotkey(_hkTools, k, () => TextToolsRequested?.Invoke())) return true;
         if (TryHotkey(_hkClip, k, () => ClipboardWindowRequested?.Invoke())) return true;
+        if (TryHotkey(_hkNextConn, k, () => NextConnectionRequested?.Invoke())) return true;
 
         if (_pending != null) TrackPending(k);
 

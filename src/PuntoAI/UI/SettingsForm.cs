@@ -41,6 +41,14 @@ internal sealed class SettingsForm : Form
     private readonly Button _test = new() { Text = "Проверить подключение", AutoSize = true };
     private bool _loading;
 
+    // подключения к моделям
+    private readonly ComboBox _conn = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly FlowLayoutPanel _connButtons = new() { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0) };
+    private readonly HotkeyBox _hkNextConn = new();
+    private List<LlmConnection> _conns = new();
+    private string _activeConnId = "";
+    private bool _switchingConn;
+
     public SettingsForm(AppSettings settings)
     {
         _original = settings;
@@ -108,6 +116,12 @@ internal sealed class SettingsForm : Form
 
         Section("AI-коррекция");
         Row("Горячая клавиша", _hkAi);
+        Row("Подключение к модели", _conn);
+        _connButtons.Controls.Add(MakeConnButton("Сохранить как новое…", OnAddConnection));
+        _connButtons.Controls.Add(MakeConnButton("Переименовать…", OnRenameConnection));
+        _connButtons.Controls.Add(MakeConnButton("Удалить", OnDeleteConnection));
+        Wide(_connButtons);
+        Row("Переключить на следующее подключение", _hkNextConn);
         Row("Сервис", _provider);
         Wide(_hint);
         Row("Адрес API", _baseUrl);
@@ -147,6 +161,7 @@ internal sealed class SettingsForm : Form
         LoadSettings(settings);
 
         _provider.SelectedIndexChanged += (_, _) => OnProviderChanged();
+        _conn.SelectedIndexChanged += (_, _) => OnConnectionSelected();
         _test.Click += OnTestClick;
         ok.Click += (_, _) => OnSave();
     }
@@ -192,7 +207,121 @@ internal sealed class SettingsForm : Form
         _idle.Value = Math.Clamp(s.AutoCheckIdleMs, 500, 10000);
         _auto.Checked = s.AutoCheckSentences;
         _hint.Text = ProviderPresets.Find(s.Provider)?.Hint ?? "";
+        _hkNextConn.Text = s.HotkeyNextConnection;
         _loading = false;
+
+        _conns = s.Connections.Select(c => c.Clone()).ToList();
+        _activeConnId = s.ActiveConnectionId;
+        if (_conns.Count == 0) { _conns.Add(s.ToConnection("Основное")); _activeConnId = _conns[0].Id; }
+        RefillConnectionCombo();
+    }
+
+    // ---------------------------------------------------------------- подключения к моделям
+
+    private static Button MakeConnButton(string text, Action onClick)
+    {
+        var b = new Button { Text = text, AutoSize = true, Margin = new Padding(0, 0, 6, 4) };
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    private void RefillConnectionCombo()
+    {
+        _switchingConn = true;
+        _conn.Items.Clear();
+        foreach (var c in _conns) _conn.Items.Add(c.Name);
+        int i = _conns.FindIndex(c => c.Id == _activeConnId);
+        _conn.SelectedIndex = i >= 0 ? i : 0;
+        _activeConnId = _conns[_conn.SelectedIndex].Id;
+        _switchingConn = false;
+    }
+
+    /// <summary>Поля формы → выбранное подключение.</summary>
+    private void CommitFields()
+    {
+        var c = _conns.FirstOrDefault(x => x.Id == _activeConnId);
+        if (c == null) return;
+        c.Provider = _provider.SelectedItem as string ?? ProviderPresets.CustomName;
+        c.BaseUrl = _baseUrl.Text.Trim();
+        c.Model = _model.Text.Trim();
+        c.FallbackModels = _fallback.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        c.ApiKeyProtected = SettingsStore.ProtectKey(_apiKey.Text);
+        c.ProxyUrl = _proxy.Text.Trim();
+        c.RaceModels = _race.Checked;
+        c.TimeoutSeconds = (int)_timeout.Value;
+    }
+
+    /// <summary>Выбранное подключение → поля формы.</summary>
+    private void LoadConnectionFields(LlmConnection c)
+    {
+        bool was = _loading;
+        _loading = true;
+        _provider.SelectedItem = ProviderPresets.Find(c.Provider)?.Name ?? ProviderPresets.CustomName;
+        _baseUrl.Text = c.BaseUrl;
+        _model.Text = c.Model;
+        _apiKey.Text = SettingsStore.UnprotectKey(c.ApiKeyProtected);
+        _fallback.Text = string.Join(", ", c.FallbackModels);
+        _proxy.Text = c.ProxyUrl;
+        _race.Checked = c.RaceModels;
+        _timeout.Value = Math.Clamp(c.TimeoutSeconds, 5, 180);
+        _hint.Text = ProviderPresets.Find(c.Provider)?.Hint ?? "";
+        _loading = was;
+    }
+
+    private void OnConnectionSelected()
+    {
+        if (_switchingConn || _conn.SelectedIndex < 0) return;
+        CommitFields();                                   // правки прежнего подключения сохраняем в него
+        var next = _conns[_conn.SelectedIndex];
+        _activeConnId = next.Id;
+        LoadConnectionFields(next);
+    }
+
+    private string UniqueName(string name)
+    {
+        string candidate = name;
+        for (int n = 2; _conns.Any(c => string.Equals(c.Name, candidate, StringComparison.CurrentCultureIgnoreCase)); n++)
+            candidate = $"{name} ({n})";
+        return candidate;
+    }
+
+    /// <summary>Создаёт новое подключение из текущих значений полей; прежнее остаётся таким, каким было сохранено.</summary>
+    private void OnAddConnection()
+    {
+        var name = TextPrompt.Ask(this, "Новое подключение", "Название подключения:", _model.Text.Trim().Length > 0 ? _model.Text.Trim() : "Новое");
+        if (name == null) return;
+
+        var c = new LlmConnection { Name = UniqueName(name) };
+        _conns.Add(c);
+        _activeConnId = c.Id;
+        CommitFields();                                   // заполняем новое подключение значениями из формы
+        RefillConnectionCombo();
+    }
+
+    private void OnRenameConnection()
+    {
+        var c = _conns.FirstOrDefault(x => x.Id == _activeConnId);
+        if (c == null) return;
+        var name = TextPrompt.Ask(this, "Переименовать подключение", "Название подключения:", c.Name);
+        if (name == null) return;
+        c.Name = name;
+        RefillConnectionCombo();
+    }
+
+    private void OnDeleteConnection()
+    {
+        if (_conns.Count <= 1)
+        {
+            MessageBox.Show(this, "Нельзя удалить единственное подключение.", "PuntoAI", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var c = _conns.First(x => x.Id == _activeConnId);
+        if (MessageBox.Show(this, $"Удалить подключение «{c.Name}»?", "PuntoAI", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+
+        _conns.Remove(c);
+        _activeConnId = _conns[0].Id;
+        RefillConnectionCombo();
+        LoadConnectionFields(_conns[0]);
     }
 
     private void OnProviderChanged()
@@ -252,6 +381,12 @@ internal sealed class SettingsForm : Form
         s.MaxChars = (int)_maxChars.Value;
         s.AutoCheckIdleMs = (int)_idle.Value;
         s.AutoCheckSentences = _auto.Checked;
+        s.HotkeyNextConnection = _hkNextConn.Text.Trim();
+
+        // Подключения: правки текущего сохраняем в него и делаем его рабочим.
+        CommitFields();
+        s.Connections = _conns.Select(c => c.Clone()).ToList();
+        s.ApplyConnection(s.Connections.First(c => c.Id == _activeConnId));
         return s;
     }
 
@@ -269,6 +404,7 @@ internal sealed class SettingsForm : Form
             ("офлайн-проверка опечаток", s.HotkeyOfflineCheck, false),
             ("меню операций над текстом", s.HotkeyTextTools, false),
             ("окно буфера обмена", s.HotkeyClipboard, false),
+            ("следующее подключение", s.HotkeyNextConnection, false),
         };
         foreach (var (name, value, required) in hotkeys)
         {

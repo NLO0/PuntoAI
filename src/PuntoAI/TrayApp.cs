@@ -18,6 +18,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ClipboardController _clip;
     private readonly TextToolsController _textTools;
     private readonly ToolStripMenuItem _autoItem;
+    private readonly ToolStripMenuItem _connMenu = new("Подключение к модели");
     private readonly System.Windows.Forms.Timer _iconTimer = new() { Interval = 300 };
     private AppSettings _settings;
     private bool _settingsOpen;
@@ -49,6 +50,8 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add("Проверить текст (AI)", null, (_, _) => _ = _controller.RunAsync());
         menu.Items.Add("Быстрая проверка опечаток (офлайн)", null, (_, _) => _ = _controller.RunAsync(offline: true));
         menu.Items.Add("Буфер обмена и шаблоны…", null, (_, _) => _clip.Show());
+        menu.Items.Add(_connMenu);
+        RebuildConnectionMenu();
         menu.Items.Add(_autoItem);
         menu.Items.Add("Настройки…", null, (_, _) => OpenSettings());
         menu.Items.Add("Папка настроек и логов", null, (_, _) => Process.Start("explorer.exe", SettingsStore.Dir));
@@ -65,6 +68,7 @@ internal sealed class TrayApp : ApplicationContext
         _input.OfflineCheckRequested += () => _ = _controller.RunAsync(offline: true);
         _input.TextToolsRequested += () => _ = _textTools.ShowAsync();
         _input.ClipboardWindowRequested += _clip.Show;
+        _input.NextConnectionRequested += CycleConnection;
         _input.ApplySettings(_settings);
 
         try
@@ -107,6 +111,43 @@ internal sealed class TrayApp : ApplicationContext
         _tray.Text = $"PuntoAI: {name}, автопереключение {(on ? "вкл" : "выкл")}";
     }
 
+    private void RebuildConnectionMenu()
+    {
+        _connMenu.DropDownItems.Clear();
+        foreach (var c in _settings.Connections)
+        {
+            string id = c.Id;
+            var item = new ToolStripMenuItem(c.Name)
+            {
+                Checked = id == _settings.ActiveConnectionId,
+                ToolTipText = $"{c.Model} — {c.BaseUrl}",
+            };
+            item.Click += (_, _) => SwitchConnection(id);
+            _connMenu.DropDownItems.Add(item);
+        }
+        _connMenu.Text = "Подключение к модели: " + (_settings.ActiveConnection?.Name ?? "—");
+    }
+
+    private void SwitchConnection(string id)
+    {
+        var c = _settings.Connections.FirstOrDefault(x => x.Id == id);
+        if (c == null || id == _settings.ActiveConnectionId) return;
+
+        _settings.ApplyConnection(c);
+        SettingsStore.Save(_settings);
+        _controller.ClearCache();
+        RebuildConnectionMenu();
+        Notify($"Подключение: {c.Name} ({c.Model})", false);
+    }
+
+    private void CycleConnection()
+    {
+        var list = _settings.Connections;
+        if (list.Count < 2) return;
+        int i = list.FindIndex(c => c.Id == _settings.ActiveConnectionId);
+        SwitchConnection(list[(i + 1) % list.Count].Id);
+    }
+
     private void Notify(string text, bool isError) =>
         _tray.ShowBalloonTip(3500, "PuntoAI", text, isError ? ToolTipIcon.Error : ToolTipIcon.Info);
 
@@ -123,6 +164,8 @@ internal sealed class TrayApp : ApplicationContext
             SettingsStore.Save(_settings);
             _input.ApplySettings(_settings);
             _clipMonitor.ApplySettings(_settings);
+            _controller.ClearCache();
+            RebuildConnectionMenu();
             _autoItem.Checked = _settings.EnableLayoutSwitcher;
             RefreshIcon(force: true);
             try { Autostart.Set(_settings.StartWithWindows); } catch (Exception ex) { Log.Error("autostart", ex); }

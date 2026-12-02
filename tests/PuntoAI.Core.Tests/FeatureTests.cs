@@ -156,3 +156,50 @@ public class ChangeGuardTests
     [InlineData("превет", "приветик")]    // неизвестное/слишком далёкое слово
     public void RiskyChanges(string o, string n) => Assert.False(Safe(o, n));
 }
+
+public class ConnectionTests
+{
+    [Fact] public void Ensure_MigratesCurrentFieldsIntoFirstConnection()
+    {
+        var s = new PuntoAI.Core.Settings.AppSettings { Provider = "Ollama (локально)", BaseUrl = "http://localhost:11434/v1", Model = "qwen2.5:3b" };
+        s.EnsureConnections();
+        var c = Assert.Single(s.Connections);
+        Assert.Equal("Ollama (локально)", c.Name);
+        Assert.Equal("qwen2.5:3b", c.Model);
+        Assert.Equal(c.Id, s.ActiveConnectionId);
+    }
+
+    [Fact] public void Apply_CopiesConnectionIntoWorkingFields()
+    {
+        var s = new PuntoAI.Core.Settings.AppSettings();
+        var a = new PuntoAI.Core.Settings.LlmConnection { Name = "A", BaseUrl = "https://a", Model = "m-a", ProxyUrl = "socks5://x", RaceModels = false, TimeoutSeconds = 90, ApiKeyProtected = "k" };
+        var b = new PuntoAI.Core.Settings.LlmConnection { Name = "B", BaseUrl = "https://b", Model = "m-b" };
+        s.Connections.AddRange(new[] { a, b });
+        s.ActiveConnectionId = b.Id;
+        s.EnsureConnections();                 // рабочие поля = активное подключение (B)
+        Assert.Equal("m-b", s.Model);
+
+        s.ApplyConnection(a);
+        Assert.Equal(a.Id, s.ActiveConnectionId);
+        Assert.Equal(("https://a", "m-a", "socks5://x", false, 90, "k"), (s.BaseUrl, s.Model, s.ProxyUrl, s.RaceModels, s.TimeoutSeconds, s.ApiKeyProtected));
+    }
+
+    [Fact] public void Ensure_FallsBackToFirstWhenActiveIsMissing()
+    {
+        var s = new PuntoAI.Core.Settings.AppSettings { ActiveConnectionId = "gone" };
+        s.Connections.Add(new PuntoAI.Core.Settings.LlmConnection { Name = "A", Model = "m-a" });
+        s.EnsureConnections();
+        Assert.Equal(s.Connections[0].Id, s.ActiveConnectionId);
+        Assert.Equal("m-a", s.Model);
+    }
+
+    [Fact] public void Clone_KeepsConnectionsIndependent()
+    {
+        var s = new PuntoAI.Core.Settings.AppSettings { Model = "m1" };
+        s.EnsureConnections();
+        var copy = s.Clone();
+        copy.Connections[0].Model = "changed";
+        Assert.Equal("m1", s.Connections[0].Model);
+        Assert.Equal(s.ActiveConnectionId, copy.ActiveConnectionId);
+    }
+}

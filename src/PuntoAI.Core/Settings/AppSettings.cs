@@ -53,6 +53,13 @@ public sealed class AppSettings
     public bool FixStuckCapsLock { get; set; } = true;
     public string[] ExcludedProcesses { get; set; } = ["explorer", "keepass", "keepassxc", "bitwarden", "1password"];
 
+    // --- Подключения к моделям ---
+    /// <summary>Сохранённые подключения. Поля Provider/BaseUrl/Model/... ниже — копия активного подключения (их читает остальной код).</summary>
+    public List<LlmConnection> Connections { get; set; } = new();
+    public string ActiveConnectionId { get; set; } = "";
+    /// <summary>Переключить активное подключение на следующее по кругу. Пусто — без горячей клавиши.</summary>
+    public string HotkeyNextConnection { get; set; } = "";
+
     // --- AI-коррекция ---
     public string HotkeyAiCorrection { get; set; } = "Ctrl+Shift+F";
     public bool AutoCheckSentences { get; set; }
@@ -82,6 +89,52 @@ public sealed class AppSettings
 
     // --- Система ---
     public bool StartWithWindows { get; set; }
+
+    public LlmConnection ToConnection(string name, string? id = null) => new()
+    {
+        Id = id ?? Guid.NewGuid().ToString("N"),
+        Name = name,
+        Provider = Provider,
+        BaseUrl = BaseUrl,
+        Model = Model,
+        FallbackModels = (string[])FallbackModels.Clone(),
+        ApiKeyProtected = ApiKeyProtected,
+        ProxyUrl = ProxyUrl,
+        RaceModels = RaceModels,
+        TimeoutSeconds = TimeoutSeconds,
+    };
+
+    /// <summary>Делает подключение рабочим: копирует его поля туда, откуда их читает остальной код.</summary>
+    public void ApplyConnection(LlmConnection c)
+    {
+        ActiveConnectionId = c.Id;
+        Provider = c.Provider;
+        BaseUrl = c.BaseUrl;
+        Model = c.Model;
+        FallbackModels = (string[])c.FallbackModels.Clone();
+        ApiKeyProtected = c.ApiKeyProtected;
+        ProxyUrl = c.ProxyUrl;
+        RaceModels = c.RaceModels;
+        TimeoutSeconds = c.TimeoutSeconds;
+    }
+
+    public LlmConnection? ActiveConnection => Connections.FirstOrDefault(c => c.Id == ActiveConnectionId);
+
+    /// <summary>
+    /// Миграция и согласование: если подключений ещё нет (старый файл настроек) — создаётся одно из текущих полей;
+    /// иначе рабочие поля синхронизируются с активным подключением.
+    /// </summary>
+    public void EnsureConnections()
+    {
+        if (Connections.Count == 0)
+        {
+            var first = ToConnection(string.IsNullOrWhiteSpace(Provider) ? "Основное" : Provider);
+            Connections.Add(first);
+            ActiveConnectionId = first.Id;
+            return;
+        }
+        ApplyConnection(ActiveConnection ?? Connections[0]);
+    }
 
     public AppSettings Clone() =>
         JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(this)) ?? new AppSettings();
