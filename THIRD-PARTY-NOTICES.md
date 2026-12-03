@@ -12,3 +12,11 @@ words with fewer than 20 occurrences were dropped, counts were removed, the orde
 
 License of the data: **CC BY-SA 4.0** — <https://creativecommons.org/licenses/by-sa/4.0/>.
 The source code of PuntoAI is licensed separately under the MIT license (see `LICENSE`).
+
+## LanguageTool
+
+Онлайн-проверка использует HTTP API проекта LanguageTool (https://languagetool.org) — публичный сервис либо ваш собственный сервер. Код LanguageTool в программу не входит; по условиям публичного API при показе результатов нужна ссылка на languagetool.org (она есть в окне подтверждения и в README).
+
+## Яндекс Спеллер
+
+Онлайн-проверка может использовать HTTP API сервиса «Яндекс Спеллер» (https://yandex.ru/dev/speller/). Код сервиса в программу не входит; использование регулируется условиями https://yandex.ru/legal/speller_api. Название сервиса показывается в окне подтверждения.

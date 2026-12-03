@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using PuntoAI.Core.Ai;
 using PuntoAI.Core.Settings;
+using PuntoAI.Core.Spelling;
 
 namespace PuntoAI.Services;
 
@@ -105,6 +106,25 @@ internal static class SettingsStore
             return "";
         }
     }
+
+    public static LanguageToolOptions ToLanguageToolOptions(AppSettings s) => new()
+    {
+        Url = string.IsNullOrWhiteSpace(s.LanguageToolUrl) ? LanguageToolClient.PublicUrl : s.LanguageToolUrl.Trim(),
+        Language = s.OnlineLanguage,
+        ProxyUrl = s.ProxyUrl,
+        TimeoutSeconds = s.TimeoutSeconds,
+        IgnoredWords = s.IgnoredWords,
+        IgnoredRules = s.LanguageToolIgnoredRules,
+        SkipStyle = s.LanguageToolSkipStyle,
+    };
+
+    public static YandexSpellerOptions ToYandexSpellerOptions(AppSettings s) => new()
+    {
+        Language = s.OnlineLanguage,
+        ProxyUrl = s.ProxyUrl,
+        TimeoutSeconds = s.TimeoutSeconds,
+        IgnoredWords = s.IgnoredWords,
+    };
 
     public static LlmOptions ToLlmOptions(AppSettings s) => new()
     {

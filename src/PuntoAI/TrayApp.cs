@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using PuntoAI.Core.Layout;
 using PuntoAI.Core.Settings;
+using PuntoAI.Core.Spelling;
 using PuntoAI.Input;
 using PuntoAI.Native;
 using PuntoAI.Services;
@@ -18,6 +19,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ClipboardController _clip;
     private readonly TextToolsController _textTools;
     private readonly ToolStripMenuItem _autoItem;
+    private readonly ToolStripMenuItem _onlineItem = new();
     private readonly ToolStripMenuItem _connMenu = new("Подключение к модели");
     private readonly System.Windows.Forms.Timer _iconTimer = new() { Interval = 300 };
     private AppSettings _settings;
@@ -48,7 +50,10 @@ internal sealed class TrayApp : ApplicationContext
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Проверить текст (AI)", null, (_, _) => _ = _controller.RunAsync());
-        menu.Items.Add("Быстрая проверка опечаток (офлайн)", null, (_, _) => _ = _controller.RunAsync(offline: true));
+        menu.Items.Add("Быстрая проверка опечаток (офлайн)", null, (_, _) => _ = _controller.RunAsync(CheckKind.Offline));
+        _onlineItem.Click += (_, _) => _ = _controller.RunAsync(CheckKind.Online);
+        RefreshOnlineItem();
+        menu.Items.Add(_onlineItem);
         menu.Items.Add("Буфер обмена и шаблоны…", null, (_, _) => _clip.Show());
         menu.Items.Add(_connMenu);
         RebuildConnectionMenu();
@@ -65,7 +70,8 @@ internal sealed class TrayApp : ApplicationContext
         _input.AutoCheckRequested += text => _ = _controller.AutoCheckAsync(text);
         _input.ToggleAutoRequested += () => _autoItem.Checked = !_autoItem.Checked;
         _input.SearchRequested += engine => _ = _search.RunAsync(engine);
-        _input.OfflineCheckRequested += () => _ = _controller.RunAsync(offline: true);
+        _input.OfflineCheckRequested += () => _ = _controller.RunAsync(CheckKind.Offline);
+        _input.OnlineCheckRequested += () => _ = _controller.RunAsync(CheckKind.Online);
         _input.TextToolsRequested += () => _ = _textTools.ShowAsync();
         _input.ClipboardWindowRequested += _clip.Show;
         _input.NextConnectionRequested += CycleConnection;
@@ -110,6 +116,9 @@ internal sealed class TrayApp : ApplicationContext
         string name = layout switch { LayoutKind.Russian => "RU", LayoutKind.English => "EN", _ => code ?? "?" };
         _tray.Text = $"PuntoAI: {name}, автопереключение {(on ? "вкл" : "выкл")}";
     }
+
+    private void RefreshOnlineItem() =>
+        _onlineItem.Text = "Проверить текст (онлайн: " + (_settings.OnlineService == OnlineSpellService.YandexSpeller ? "Яндекс Спеллер" : "LanguageTool") + ")";
 
     private void RebuildConnectionMenu()
     {
@@ -166,6 +175,7 @@ internal sealed class TrayApp : ApplicationContext
             _clipMonitor.ApplySettings(_settings);
             _controller.ClearCache();
             RebuildConnectionMenu();
+            RefreshOnlineItem();
             _autoItem.Checked = _settings.EnableLayoutSwitcher;
             RefreshIcon(force: true);
             try { Autostart.Set(_settings.StartWithWindows); } catch (Exception ex) { Log.Error("autostart", ex); }

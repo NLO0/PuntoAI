@@ -33,7 +33,7 @@ internal sealed class InputProcessor : IDisposable
     private long _keys;
     private AppSettings _s = new();
     private WordDetector _detector = new();
-    private HotkeyGesture _hkAi, _hkLast, _hkSel, _hkToggle, _hkYandex, _hkGoogle, _hkOffline, _hkTools, _hkClip, _hkNextConn;
+    private HotkeyGesture _hkAi, _hkLast, _hkSel, _hkToggle, _hkYandex, _hkGoogle, _hkOffline, _hkOnline, _hkTools, _hkClip, _hkNextConn;
     private PendingAuto? _pending;
     private bool _rctrlArmed;
 
@@ -42,6 +42,7 @@ internal sealed class InputProcessor : IDisposable
     public event Action? ToggleAutoRequested;
     public event Action<SearchEngine>? SearchRequested;
     public event Action? OfflineCheckRequested;
+    public event Action? OnlineCheckRequested;
     public event Action? TextToolsRequested;
     public event Action? ClipboardWindowRequested;
     public event Action? NextConnectionRequested;
@@ -74,6 +75,7 @@ internal sealed class InputProcessor : IDisposable
         HotkeyGesture.TryParse(s.HotkeySearchYandex, out _hkYandex);
         HotkeyGesture.TryParse(s.HotkeySearchGoogle, out _hkGoogle);
         HotkeyGesture.TryParse(s.HotkeyOfflineCheck, out _hkOffline);
+        HotkeyGesture.TryParse(s.HotkeyOnlineCheck, out _hkOnline);
         HotkeyGesture.TryParse(s.HotkeyTextTools, out _hkTools);
         HotkeyGesture.TryParse(s.HotkeyClipboard, out _hkClip);
         HotkeyGesture.TryParse(s.HotkeyNextConnection, out _hkNextConn);
@@ -134,6 +136,7 @@ internal sealed class InputProcessor : IDisposable
         if (TryHotkey(_hkYandex, k, () => SearchRequested?.Invoke(SearchEngine.Yandex))) return true;
         if (TryHotkey(_hkGoogle, k, () => SearchRequested?.Invoke(SearchEngine.Google))) return true;
         if (TryHotkey(_hkOffline, k, () => OfflineCheckRequested?.Invoke())) return true;
+        if (TryHotkey(_hkOnline, k, () => OnlineCheckRequested?.Invoke())) return true;
         if (TryHotkey(_hkTools, k, () => TextToolsRequested?.Invoke())) return true;
         if (TryHotkey(_hkClip, k, () => ClipboardWindowRequested?.Invoke())) return true;
         if (TryHotkey(_hkNextConn, k, () => NextConnectionRequested?.Invoke())) return true;

@@ -10,6 +10,16 @@ using static PuntoAI.Native.NativeMethods;
 
 namespace PuntoAI.Services;
 
+internal enum CheckKind
+{
+    /// <summary>Языковая модель (OpenAI-совместимый API).</summary>
+    Ai,
+    /// <summary>Мгновенная проверка опечаток по встроенному словарю.</summary>
+    Offline,
+    /// <summary>Онлайн-сервис проверки, выбранный в настройках: LanguageTool или Яндекс Спеллер.</summary>
+    Online,
+}
+
 /// <summary>Сценарий AI-коррекции: взять текст → получить исправление → показать diff → вставить после подтверждения.</summary>
 internal sealed class CorrectionController
 {
@@ -37,8 +47,8 @@ internal sealed class CorrectionController
         return !needsKey || !string.IsNullOrEmpty(s.ApiKeyProtected);
     }
 
-    /// <summary>Горячая клавиша AI-коррекции (offline = мгновенная проверка опечаток по словарю без интернета).</summary>
-    public async Task RunAsync(bool offline = false)
+    /// <summary>Проверка выделенного текста выбранным способом: модель, офлайн-словарь или онлайн-сервис (LanguageTool / Яндекс Спеллер).</summary>
+    public async Task RunAsync(CheckKind kind = CheckKind.Ai)
     {
         if (_busy) return;
         _busy = true;
@@ -47,7 +57,7 @@ internal sealed class CorrectionController
         try
         {
             var s = _settings();
-            if (!offline && !IsConfigured(s))
+            if (kind == CheckKind.Ai && !IsConfigured(s))
             {
                 _notify("Сначала укажите API-ключ и модель в настройках.", true);
                 _openSettings();
@@ -73,10 +83,37 @@ internal sealed class CorrectionController
             }
 
             CorrectionResult? result = null;
-            if (offline)
+            if (kind == CheckKind.Offline)
             {
                 string original0 = original;
                 result = await Task.Run(() => new CorrectionResult(new SpellFixer().Fix(original0), "офлайн-словарь (только опечатки)"));
+            }
+            else if (kind == CheckKind.Online)
+            {
+                try
+                {
+                    OnlineCheckResult r;
+                    string label;
+                    if (s.OnlineService == OnlineSpellService.YandexSpeller)
+                    {
+                        _notify("Проверяю в Яндекс Спеллере…", false);
+                        r = await YandexSpellerClient.CheckAsync(original, SettingsStore.ToYandexSpellerOptions(s));
+                        label = "Яндекс Спеллер (только орфография, speller.yandex.net)";
+                    }
+                    else
+                    {
+                        _notify("Проверяю в LanguageTool…", false);
+                        r = await LanguageToolClient.CheckAsync(original, SettingsStore.ToLanguageToolOptions(s));
+                        label = $"LanguageTool ({r.Language}, онлайн, languagetool.org)";
+                    }
+                    result = new CorrectionResult(r.Text, r.Note.Length > 0 ? label + " — " + r.Note : label);
+                }
+                catch (OnlineSpellException ex)
+                {
+                    Log.Info("online-spell: " + ex.Message);
+                    _notify(ex.Message, true);
+                    return;
+                }
             }
             else if (_cache is { } c && Same(c.Original, original)) result = c.Result;   // уже проверено в фоне
             if (result == null)
@@ -95,7 +132,7 @@ internal sealed class CorrectionController
 
             // Для слабых моделей: рискованные правки показываем, но не отмечаем.
             bool[]? initial = null;
-            if (!offline && s.GuardRiskyChanges)
+            if (kind == CheckKind.Ai && s.GuardRiskyChanges)
             {
                 var dict = WordDictionary.Default;
                 initial = parts.Where(p => p.Kind == DiffKind.Change).Select(p => ChangeGuard.IsSafe(p, dict)).ToArray();

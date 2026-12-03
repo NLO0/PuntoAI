@@ -53,6 +53,19 @@ public sealed class AppSettings
     public bool FixStuckCapsLock { get; set; } = true;
     public string[] ExcludedProcesses { get; set; } = ["explorer", "keepass", "keepassxc", "bitwarden", "1password"];
 
+    // --- Онлайн-проверка (LanguageTool или Яндекс Спеллер) ---
+    public string HotkeyOnlineCheck { get; set; } = "Ctrl+Alt+L";
+    /// <summary>Какой сервис вызывает горячая клавиша онлайн-проверки.</summary>
+    public PuntoAI.Core.Spelling.OnlineSpellService OnlineService { get; set; } = PuntoAI.Core.Spelling.OnlineSpellService.LanguageTool;
+    /// <summary>"auto" (по буквам текста) или код языка: ru-RU, en-US, en-GB, uk-UA. Общий для обоих сервисов.</summary>
+    public string OnlineLanguage { get; set; } = "auto";
+    /// <summary>LanguageTool: адрес /v2/check. Публичный API или свой сервер (например, http://localhost:8081/v2/check).</summary>
+    public string LanguageToolUrl { get; set; } = PuntoAI.Core.Spelling.LanguageToolClient.PublicUrl;
+    /// <summary>LanguageTool: не применять стилистические подсказки — только ошибки.</summary>
+    public bool LanguageToolSkipStyle { get; set; } = true;
+    /// <summary>LanguageTool: идентификаторы правил, которые не применяются (например, UPPERCASE_SENTENCE_START).</summary>
+    public string[] LanguageToolIgnoredRules { get; set; } = [];
+
     // --- Подключения к моделям ---
     /// <summary>Сохранённые подключения. Поля Provider/BaseUrl/Model/... ниже — копия активного подключения (их читает остальной код).</summary>
     public List<LlmConnection> Connections { get; set; } = new();

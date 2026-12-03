@@ -1,6 +1,7 @@
 using PuntoAI.Core.Ai;
 using PuntoAI.Core.Input;
 using PuntoAI.Core.Settings;
+using PuntoAI.Core.Spelling;
 using PuntoAI.Services;
 
 namespace PuntoAI.UI;
@@ -15,6 +16,34 @@ internal sealed class SettingsForm : Form
     private readonly HotkeyBox _hkAi = new(), _hkLast = new(), _hkSel = new(), _hkToggle = new(), _hkYandex = new(), _hkGoogle = new();
     private readonly CheckBox _rctrl = new() { Text = "Переключать раскладку по правому Ctrl", AutoSize = true };
     private readonly HotkeyBox _hkOffline = new(), _hkTools = new(), _hkClip = new();
+    private static readonly (string Code, string Title)[] OnlineLanguages =
+    {
+        ("auto", "Авто (по буквам: русский / украинский / английский)"),
+        ("ru-RU", "Русский (ru-RU)"),
+        ("en-US", "English (en-US)"),
+        ("en-GB", "English (en-GB)"),
+        ("uk-UA", "Українська (uk-UA)"),
+    };
+    private static readonly (OnlineSpellService Service, string Title)[] OnlineServices =
+    {
+        (OnlineSpellService.LanguageTool, "LanguageTool (орфография, пунктуация, грамматика)"),
+        (OnlineSpellService.YandexSpeller, "Яндекс Спеллер (только орфография, с учётом контекста)"),
+    };
+    private readonly HotkeyBox _hkOnline = new();
+    private readonly ComboBox _onlineService = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly TextBox _ltUrl = new(), _ltRules = new() { Multiline = true, Height = 40, ScrollBars = ScrollBars.Vertical };
+    private readonly ComboBox _onlineLang = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly CheckBox _ltSkipStyle = new() { Text = "Не применять стилистические подсказки (только ошибки)", AutoSize = true };
+    private readonly Label _ltHint = new() { AutoSize = true, MaximumSize = new Size(560, 0), ForeColor = SystemColors.GrayText };
+
+    private const string LtHintText =
+        "LanguageTool (languagetool.org): текст отправляется на их сервер только по горячей клавише. " +
+        "Публичный API бесплатный, но с лимитами (20 запросов и 75 КБ в минуту) — автопроверка по паузе для него не используется. " +
+        "Для своего сервера укажите его адрес /v2/check. Запросы идут через прокси из настроек подключения, если он задан.";
+    private const string YandexHintText =
+        "Яндекс Спеллер (speller.yandex.net): текст отправляется на сервер Яндекса только по горячей клавише. " +
+        "Исправляет только орфографию (не пунктуацию и грамматику), опираясь на контекст. Условия использования: yandex.ru/legal/speller_api — " +
+        "Яндекс может ограничить или закрыть доступ в любой момент. Запросы идут через прокси из настроек подключения, если он задан.";
     private readonly CheckBox _fixTwo = new() { Text = "Исправлять «ПРивет» → «Привет» (две заглавные в начале слова)", AutoSize = true };
     private readonly CheckBox _fixStuck = new() { Text = "Исправлять набор при залипшем CapsLock («pРИВЕТ» → «Привет») и выключать его", AutoSize = true };
     private readonly CheckBox _clipEnabled = new() { Text = "Вести историю буфера обмена", AutoSize = true };
@@ -64,6 +93,8 @@ internal sealed class SettingsForm : Form
 
         _provider.Items.AddRange(ProviderPresets.All.Select(p => (object)p.Name).ToArray());
         _mode.Items.AddRange(new object[] { "Орфография и пунктуация (минимум правок)", "+ явные грамматические ошибки" });
+        _onlineLang.Items.AddRange(OnlineLanguages.Select(l => (object)l.Title).ToArray());
+        _onlineService.Items.AddRange(OnlineServices.Select(x => (object)x.Title).ToArray());
         _noSel.Items.AddRange(new object[] { "Ничего не делать", "Брать строку до курсора (Shift+Home)" });
 
         var table = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(12) };
@@ -114,6 +145,15 @@ internal sealed class SettingsForm : Form
         Wide(_clipNewestBottom);
         Row("Размер истории, элементов", _clipLimit);
 
+        Section("Онлайн-проверка (LanguageTool / Яндекс Спеллер)");
+        Row("Горячая клавиша", _hkOnline);
+        Row("Сервис", _onlineService);
+        Row("Язык (для обоих сервисов)", _onlineLang);
+        Row("LanguageTool: адрес API", _ltUrl);
+        Wide(_ltSkipStyle);
+        Row("LanguageTool: игнорировать правила (ID, по одному в строке)", _ltRules);
+        Wide(_ltHint);
+
         Section("AI-коррекция");
         Row("Горячая клавиша", _hkAi);
         Row("Подключение к модели", _conn);
@@ -160,10 +200,21 @@ internal sealed class SettingsForm : Form
 
         LoadSettings(settings);
 
+        _onlineService.SelectedIndexChanged += (_, _) => UpdateOnlineUi();
         _provider.SelectedIndexChanged += (_, _) => OnProviderChanged();
         _conn.SelectedIndexChanged += (_, _) => OnConnectionSelected();
         _test.Click += OnTestClick;
         ok.Click += (_, _) => OnSave();
+    }
+
+    /// <summary>Настройки, которые относятся только к LanguageTool, доступны, пока выбран он; подсказка под ними меняется вместе с сервисом.</summary>
+    private void UpdateOnlineUi()
+    {
+        bool lt = _onlineService.SelectedIndex <= 0 || OnlineServices[_onlineService.SelectedIndex].Service == OnlineSpellService.LanguageTool;
+        _ltUrl.Enabled = lt;
+        _ltSkipStyle.Enabled = lt;
+        _ltRules.Enabled = lt;
+        _ltHint.Text = lt ? LtHintText : YandexHintText;
     }
 
     private void LoadSettings(AppSettings s)
@@ -182,6 +233,15 @@ internal sealed class SettingsForm : Form
         _hybrid.Checked = s.HybridOfflineFirst;
         _guard.Checked = s.GuardRiskyChanges;
         _hkOffline.Text = s.HotkeyOfflineCheck;
+        _hkOnline.Text = s.HotkeyOnlineCheck;
+        int svcIdx = Array.FindIndex(OnlineServices, x => x.Service == s.OnlineService);
+        _onlineService.SelectedIndex = svcIdx >= 0 ? svcIdx : 0;
+        _ltUrl.Text = s.LanguageToolUrl;
+        _ltSkipStyle.Checked = s.LanguageToolSkipStyle;
+        _ltRules.Text = string.Join(Environment.NewLine, s.LanguageToolIgnoredRules);
+        int ltIdx = Array.FindIndex(OnlineLanguages, l => l.Code.Equals(s.OnlineLanguage, StringComparison.OrdinalIgnoreCase));
+        _onlineLang.SelectedIndex = ltIdx >= 0 ? ltIdx : 0;
+        UpdateOnlineUi();
         _hkTools.Text = s.HotkeyTextTools;
         _hkClip.Text = s.HotkeyClipboard;
         _fixTwo.Checked = s.FixTwoInitialCaps;
@@ -357,6 +417,12 @@ internal sealed class SettingsForm : Form
         s.HybridOfflineFirst = _hybrid.Checked;
         s.GuardRiskyChanges = _guard.Checked;
         s.HotkeyOfflineCheck = _hkOffline.Text.Trim();
+        s.HotkeyOnlineCheck = _hkOnline.Text.Trim();
+        s.OnlineService = OnlineServices[Math.Max(0, _onlineService.SelectedIndex)].Service;
+        s.LanguageToolUrl = string.IsNullOrWhiteSpace(_ltUrl.Text) ? LanguageToolClient.PublicUrl : _ltUrl.Text.Trim();
+        s.OnlineLanguage = OnlineLanguages[Math.Max(0, _onlineLang.SelectedIndex)].Code;
+        s.LanguageToolSkipStyle = _ltSkipStyle.Checked;
+        s.LanguageToolIgnoredRules = Lines(_ltRules.Text);
         s.HotkeyTextTools = _hkTools.Text.Trim();
         s.HotkeyClipboard = _hkClip.Text.Trim();
         s.FixTwoInitialCaps = _fixTwo.Checked;
@@ -402,6 +468,7 @@ internal sealed class SettingsForm : Form
             ("поиск в Яндексе", s.HotkeySearchYandex, false),
             ("поиск в Google", s.HotkeySearchGoogle, false),
             ("офлайн-проверка опечаток", s.HotkeyOfflineCheck, false),
+            ("онлайн-проверка (LanguageTool / Яндекс Спеллер)", s.HotkeyOnlineCheck, false),
             ("меню операций над текстом", s.HotkeyTextTools, false),
             ("окно буфера обмена", s.HotkeyClipboard, false),
             ("следующее подключение", s.HotkeyNextConnection, false),
